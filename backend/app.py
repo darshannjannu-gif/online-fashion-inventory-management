@@ -4,6 +4,7 @@ import time
 import math
 import secrets
 import datetime
+from urllib.parse import unquote
 from collections import defaultdict
 import pymongo
 from flask import Flask, jsonify, request, g
@@ -32,6 +33,13 @@ from auth import (
     reset_user_password_by_admin,
     VALID_ROLES,
     VALID_FACILITIES
+)
+from excess_stock import (
+    calculate_excess_stock,
+    enrich_inventory_item,
+    evaluate_excess_stock_dataset,
+    EXCESS_STOCK_MULTIPLIER,
+    DEFAULT_FALLBACK_REORDER_LEVEL
 )
 
 # Load environment configuration
@@ -86,7 +94,8 @@ def index():
             "supplier_invoices": "/api/supplier-invoices",
             "supplier_payments": "/api/supplier-payments",
             "consistency_audit": "/api/consistency/audit",
-            "consistency_repair": "/api/consistency/repair"
+            "consistency_repair": "/api/consistency/repair",
+            "excess_stock": "/api/inventory/excess-stock"
         }
     }), 200
 
@@ -4821,6 +4830,17 @@ def get_dashboard_summary():
         ls_match["location_id"] = location_id
     low_stock_count = db.low_stock.count_documents(ls_match)
 
+    # 3b. Excess stock count (E6 derived classification)
+    inv_excess_cursor = db.inventory.find(inv_match, {"quantity_on_hand": 1, "reorder_level": 1, "_id": 0})
+    excess_stock_count = 0
+    for idoc in inv_excess_cursor:
+        rl = idoc.get("reorder_level") or DEFAULT_FALLBACK_REORDER_LEVEL
+        if rl <= 0:
+            rl = DEFAULT_FALLBACK_REORDER_LEVEL
+        thresh = math.ceil(rl * EXCESS_STOCK_MULTIPLIER)
+        if (idoc.get("quantity_on_hand") or 0) > thresh:
+            excess_stock_count += 1
+
     # 4. Pending stock requests
     req_match = {"status": "Pending"}
     if location_id and location_id != "all":
@@ -4934,6 +4954,7 @@ def get_dashboard_summary():
             "total_skus": total_skus,
             "total_stock_units": total_stock_units,
             "low_stock_count": low_stock_count,
+            "excess_stock_count": excess_stock_count,
             "pending_requests_count": pending_requests_count,
             "active_transfers_count": active_transfers_count,
             "total_valuation_inr": total_valuation_inr
@@ -5041,6 +5062,175 @@ def get_products():
 
     products = list(db.products.aggregate(pipeline))
     return jsonify(products), 200
+
+
+@app.route("/api/products", methods=["POST"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
+def create_product():
+    """
+    E1 / FR-02 & FR-04: Register a new SKU / product in catalog and initialize inventory records.
+    Validates:
+      - SKU unique identifier (auto-generates if not supplied based on brand, category, colour, size).
+      - Product name, category, brand, colour, size, price_inr.
+      - Optional initial stock (if > 0, assigns to initial_location_id, default 'WH01', and logs transaction).
+      - Initializes inventory records across locations with safe zero or initial stock.
+    """
+    db = get_database()
+    if db is None:
+        return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas"}), 503
+
+    data = request.get_json(silent=True)
+    if not data or not isinstance(data, dict):
+        return jsonify({"error": "Bad Request", "message": "Expected JSON payload"}), 400
+
+    caller = g.current_user
+    performed_by = caller.get("username", "System")
+
+    product_name = str(data.get("product_name") or data.get("name") or "").strip()
+    category = str(data.get("category", "")).strip()
+    brand = str(data.get("brand", "Atelier")).strip()
+    colour = str(data.get("colour") or data.get("colorName") or "").strip()
+    size = str(data.get("size", "")).strip()
+
+    if not product_name:
+        return jsonify({"error": "Validation Error", "message": "Product name is required"}), 400
+    if not category:
+        return jsonify({"error": "Validation Error", "message": "Category is required"}), 400
+    if not colour:
+        colour = "Standard"
+    if not size:
+        size = "M"
+
+    try:
+        price_inr = float(data.get("price_inr") or data.get("retailPrice") or 0.0)
+        if price_inr < 0:
+            return jsonify({"error": "Validation Error", "message": "Price cannot be negative"}), 400
+    except (ValueError, TypeError):
+        return jsonify({"error": "Validation Error", "message": "price_inr must be a valid number"}), 400
+
+    reorder_level = int(data.get("reorder_level") or data.get("minSafetyStock") or 12)
+    initial_stock = int(data.get("initial_stock") or data.get("initialStock") or 0)
+    if initial_stock < 0:
+        return jsonify({"error": "Validation Error", "message": "Initial stock cannot be negative"}), 400
+
+    initial_location_id = str(data.get("initial_location_id") or data.get("initialLocation") or "WH01").strip()
+
+    # SKU generation or normalization per FR-02
+    sku = str(data.get("sku", "")).strip().upper()
+    if not sku:
+        b_code = re.sub(r'[^A-Z0-9]', '', brand.upper())[:3].ljust(3, 'X')
+        c_code = re.sub(r'[^A-Z0-9]', '', category.upper())[:3].ljust(3, 'X')
+        col_code = re.sub(r'[^A-Z0-9]', '', colour.upper())[:3].ljust(3, 'X')
+        s_code = re.sub(r'[^A-Z0-9]', '', size.upper())
+        cat_count = db.products.count_documents({"category": category})
+        sku = f"{b_code}-{cat_count+1:03d}-{col_code}-{s_code}"
+
+    # Check SKU uniqueness
+    existing_product = db.products.find_one({"sku": sku})
+    if existing_product:
+        return jsonify({
+            "error": "Conflict",
+            "message": f"Product with SKU '{sku}' already exists in catalog."
+        }), 409
+
+    total_prods = db.products.count_documents({})
+    product_id = f"P{total_prods + 1:04d}"
+    variant_id = f"V{total_prods + 1:04d}"
+    style_code = str(data.get("style_code") or product_id).strip()
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    new_prod_doc = {
+        "sku": sku,
+        "product_id": product_id,
+        "variant_id": variant_id,
+        "product_name": product_name,
+        "category": category,
+        "brand": brand,
+        "style_code": style_code,
+        "colour": colour,
+        "size": size,
+        "price_inr": price_inr,
+        "reorder_level": reorder_level,
+        "created_at": now_iso
+    }
+
+    db.products.insert_one(new_prod_doc)
+
+    # Initialize inventory allocations across all active locations
+    locations = list(db.locations.find({}, {"_id": 0, "location_id": 1, "location_name": 1, "type": 1, "city": 1}))
+    if not locations:
+        locations = [{"location_id": "WH01", "location_name": "Central Warehouse", "type": "Warehouse", "city": "Bangalore"}]
+
+    created_allocations = []
+    for loc in locations:
+        lid = loc["location_id"]
+        lname = loc.get("location_name", lid)
+        qoh = initial_stock if lid == initial_location_id else 0
+
+        inv_count = db.inventory.count_documents({})
+        inv_id = f"INV{inv_count + 1:06d}"
+
+        inv_doc = {
+            "inventory_id": inv_id,
+            "sku": sku,
+            "variant_id": variant_id,
+            "location_id": lid,
+            "location_name": lname,
+            "quantity_on_hand": qoh,
+            "reserved_quantity": 0,
+            "reorder_level": reorder_level,
+            "location_type": loc.get("type", "Store" if "ST" in lid else "Warehouse"),
+            "city": loc.get("city", "Bangalore"),
+            "last_updated": now_iso
+        }
+        db.inventory.insert_one(inv_doc)
+        inv_doc.pop("_id", None)
+        created_allocations.append(inv_doc)
+
+        if qoh <= reorder_level:
+            db.low_stock.update_one(
+                {"sku": sku, "location_id": lid},
+                {
+                    "$set": {
+                        "sku": sku,
+                        "variant_id": variant_id,
+                        "location_id": lid,
+                        "location_name": lname,
+                        "quantity_on_hand": qoh,
+                        "reserved_quantity": 0,
+                        "reorder_level": reorder_level,
+                        "stock_status": "OUT_OF_STOCK" if qoh == 0 else "LOW_STOCK",
+                        "last_updated": now_iso
+                    }
+                },
+                upsert=True
+            )
+
+    if initial_stock > 0:
+        txn_id = generate_next_transaction_id(db)
+        audit_record = {
+            "transaction_id": txn_id,
+            "timestamp": now_iso,
+            "sku": sku,
+            "variant_id": variant_id,
+            "location_id": initial_location_id,
+            "location_name": next((l.get("location_name") for l in locations if l["location_id"] == initial_location_id), initial_location_id),
+            "transaction_type": "Initial Stock",
+            "quantity_change": initial_stock,
+            "reference_id": f"INIT-{sku}",
+            "performed_by": performed_by,
+            "reason": "Initial SKU stock allocation upon product registration"
+        }
+        db.transactions.insert_one(audit_record)
+
+    new_prod_doc.pop("_id", None)
+    return jsonify({
+        "success": True,
+        "message": f"Product '{product_name}' (SKU: {sku}) registered successfully.",
+        "product": new_prod_doc,
+        "allocations": created_allocations
+    }), 201
 
 
 @app.route("/api/inventory/matrix", methods=["GET"])
@@ -5223,12 +5413,79 @@ def sync_low_stock(db, sku, location_id, session=None):
         db.low_stock.delete_one({"sku": sku, "location_id": location_id}, session=session)
 
 
+@app.route("/api/inventory/excess-stock", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
+def get_excess_stock():
+    """
+    E6 - Excess Stock Identification & Inventory Optimization Endpoint.
+    Returns derived excess stock records across facilities with unreserved transferable counts.
+    Respects JWT authentication, RBAC, and facility restrictions.
+    """
+    db = get_database()
+    if db is None:
+        return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas"}), 503
+
+    user_role = g.current_user.get("role")
+    user_facility = g.current_user.get("facility_id", "all")
+
+    location_id = request.args.get("location_id", "all").strip()
+    category = request.args.get("category", "All").strip()
+    search = request.args.get("search", "").strip()
+    sort_by = request.args.get("sort_by", "excess_quantity").strip()
+    sort_order = request.args.get("sort_order", "desc").strip()
+    try:
+        limit = int(request.args.get("limit", 100))
+    except (ValueError, TypeError):
+        limit = 100
+    try:
+        skip = int(request.args.get("skip", 0))
+    except (ValueError, TypeError):
+        skip = 0
+
+    # Facility restriction: non-Admin accounts scoped to a facility can only view their own facility
+    if user_role != "Admin" and user_facility and user_facility != "all":
+        if location_id and location_id != "all" and location_id != user_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Account is restricted to facility '{user_facility}', cannot access '{location_id}'."
+            }), 403
+        effective_location_id = user_facility
+    else:
+        effective_location_id = location_id
+
+    # Query inventory from database
+    inv_query = {}
+    if effective_location_id and effective_location_id != "all":
+        inv_query["location_id"] = effective_location_id
+
+    inv_items = list(db.inventory.find(inv_query, {"_id": 0}))
+
+    # Catalog lookup for product metadata & valuation
+    products = list(db.products.find({}, {"_id": 0}))
+    products_map = {p.get("sku", ""): p for p in products}
+
+    result = evaluate_excess_stock_dataset(
+        inventory_items=inv_items,
+        products_map=products_map,
+        location_id=effective_location_id,
+        category=category,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        skip=skip,
+        limit=limit
+    )
+
+    return jsonify(result), 200
+
+
 @app.route("/api/inventory", methods=["GET"])
 def get_inventory():
     """
     E1 - View inventory by SKU, product, and location.
     Calculates: available_quantity = quantity_on_hand - reserved_quantity.
     Supports search and filters: sku, location_id, category, search, stock_status, limit, skip.
+    Enriched with E6 derived excess stock metrics (threshold, excess_quantity, transferable_excess).
     """
     db = get_database()
     if db is None:
@@ -5302,7 +5559,9 @@ def get_inventory():
             {"location_name": regex},
             {"location_id": regex}
         ]
-    if stock_status and stock_status != "all":
+
+    is_excess_filter = stock_status and stock_status.lower() in ["excess", "excess_stock"]
+    if stock_status and stock_status != "all" and not is_excess_filter:
         post_match["stock_status"] = stock_status.upper()
 
     if post_match:
@@ -5310,11 +5569,39 @@ def get_inventory():
 
     pipeline.append({"$project": {"product": 0, "_id": 0}})
     pipeline.append({"$sort": {"sku": 1, "location_id": 1}})
-    pipeline.append({"$skip": skip})
-    pipeline.append({"$limit": limit})
 
-    items = list(db.inventory.aggregate(pipeline))
-    return jsonify(items), 200
+    if not is_excess_filter:
+        pipeline.append({"$skip": skip})
+        pipeline.append({"$limit": limit})
+
+    raw_items = list(db.inventory.aggregate(pipeline))
+
+    # Enrich with derived E6 excess stock metrics
+    enriched_items = []
+    for item in raw_items:
+        qoh = item.get("quantity_on_hand", 0)
+        rl = item.get("reorder_level", DEFAULT_FALLBACK_REORDER_LEVEL)
+        res = item.get("reserved_quantity", 0)
+        calc = calculate_excess_stock(qoh, rl, res)
+        item["reorder_level"] = calc["reorder_level"]
+        item["excess_threshold"] = calc["excess_threshold"]
+        item["is_excess"] = calc["is_excess"]
+        item["excess_quantity"] = calc["excess_quantity"]
+        item["transferable_excess"] = calc["transferable_excess"]
+        if is_excess_filter:
+            if calc["is_excess"]:
+                item["stock_status"] = "EXCESS_STOCK"
+                enriched_items.append(item)
+        else:
+            enriched_items.append(item)
+
+    if is_excess_filter:
+        if limit > 0:
+            enriched_items = enriched_items[skip:skip + limit]
+        else:
+            enriched_items = enriched_items[skip:]
+
+    return jsonify(enriched_items), 200
 
 
 @app.route("/api/inventory/adjust", methods=["POST"])
@@ -5615,6 +5902,117 @@ def adjust_inventory():
             },
             "transaction": sanitize_doc(audit_record)
         }), 200
+
+
+@app.route("/api/inventory/<path:sku>/<location_id>", methods=["DELETE"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
+def delete_inventory_record(sku, location_id):
+    """
+    E1 / FR-04: Delete inventory record when stock reaches zero.
+    Validates:
+      - Inventory record exists.
+      - quantity_on_hand == 0 (cannot delete active stock per FR-04).
+      - reserved_quantity == 0 (cannot delete stock with active reservations).
+      - No active pending/approved stock requests involving this SKU and location.
+      - No active in-transit transfers involving this SKU and location.
+      - Inserts audit transaction in transactions collection.
+    """
+    db = get_database()
+    if db is None:
+        return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas"}), 503
+
+    sku = unquote(sku).strip()
+    location_id = location_id.strip()
+
+    caller = g.current_user
+    caller_role = caller.get("role")
+    caller_facility = caller.get("facility_id", "all")
+
+    if caller_role != "Admin" and caller_facility != "all":
+        if location_id != caller_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Account restricted to facility '{caller_facility}', cannot delete inventory at '{location_id}'."
+            }), 403
+
+    performed_by = caller.get("username", "System")
+    data = request.get_json(silent=True) or {}
+    reason = str(data.get("reason", "Zero-stock inventory record retired")).strip()
+
+    inv = db.inventory.find_one({"sku": sku, "location_id": location_id})
+    if not inv:
+        return jsonify({
+            "error": "Not Found",
+            "message": f"Inventory record for SKU '{sku}' at facility '{location_id}' not found."
+        }), 404
+
+    qoh = int(inv.get("quantity_on_hand", 0))
+    res = int(inv.get("reserved_quantity", 0))
+
+    if qoh > 0:
+        return jsonify({
+            "error": "Active Stock Conflict",
+            "message": f"Cannot delete inventory record: current on-hand stock is {qoh}. Stock must be 0 before deletion (per FR-04)."
+        }), 400
+
+    if res > 0:
+        return jsonify({
+            "error": "Reserved Stock Conflict",
+            "message": f"Cannot delete inventory record: reserved quantity is {res}. Active reservations must be fulfilled or cancelled first."
+        }), 400
+
+    # Check for active stock requests involving this SKU and location
+    active_req = db.stock_requests.find_one({
+        "sku": sku,
+        "$or": [{"source_location_id": location_id}, {"destination_location_id": location_id}],
+        "status": {"$in": ["Pending", "Approved", "In-Transit"]}
+    })
+    if active_req:
+        return jsonify({
+            "error": "Active Request Conflict",
+            "message": f"Cannot delete inventory record: active stock request ({active_req.get('request_id')}) exists involving this SKU and facility."
+        }), 409
+
+    # Check for active in-transit transfers involving this SKU and location
+    active_txn = db.transfers.find_one({
+        "sku": sku,
+        "$or": [{"source_location_id": location_id}, {"destination_location_id": location_id}],
+        "status": "In-Transit"
+    })
+    if active_txn:
+        return jsonify({
+            "error": "Active Transfer Conflict",
+            "message": f"Cannot delete inventory record: active transfer ({active_txn.get('transfer_id')}) is currently in transit."
+        }), 409
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Safely delete inventory record and low stock record
+    db.inventory.delete_one({"sku": sku, "location_id": location_id})
+    db.low_stock.delete_one({"sku": sku, "location_id": location_id})
+
+    # Log audit transaction
+    txn_id = generate_next_transaction_id(db)
+    audit_record = {
+        "transaction_id": txn_id,
+        "timestamp": now_iso,
+        "sku": sku,
+        "variant_id": inv.get("variant_id"),
+        "location_id": location_id,
+        "location_name": inv.get("location_name"),
+        "transaction_type": "Deletion",
+        "quantity_change": 0,
+        "reference_id": f"DEL-{sku}-{location_id}",
+        "performed_by": performed_by,
+        "reason": reason
+    }
+    db.transactions.insert_one(audit_record)
+
+    return jsonify({
+        "success": True,
+        "message": f"Inventory record for SKU '{sku}' at facility '{location_id}' safely deleted.",
+        "transaction_id": txn_id
+    }), 200
 
 
 @app.route("/api/stock-requests", methods=["GET"])

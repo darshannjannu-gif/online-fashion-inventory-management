@@ -23,7 +23,9 @@ import {
   UpdateSupplierReturnPayload,
   SupplierReturnAuditEvent,
   SupplierReturnTracking,
-  SupplierReturnsSummary
+  SupplierReturnsSummary,
+  ExcessStockItem,
+  ExcessStockResponse
 } from '../types/inventory';
 
 // Base API URL supports both Vite proxy (/api) and direct fallback
@@ -251,6 +253,30 @@ export const api = {
     return request<any[]>(`/products${qs}`);
   },
 
+  createProduct: (payload: {
+    sku?: string;
+    product_name: string;
+    category: string;
+    brand?: string;
+    style_code?: string;
+    colour?: string;
+    size?: string;
+    price_inr?: number;
+    reorder_level?: number;
+    initial_stock?: number;
+    initial_location_id?: string;
+  }) => {
+    return request<{
+      success: boolean;
+      message: string;
+      product: any;
+      allocations?: any[];
+    }>('/products', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
   // 5. Inventory Matrix
   getInventoryMatrix: (params?: { search?: string; category?: string; limit?: number }) => {
     const q = new URLSearchParams();
@@ -283,6 +309,28 @@ export const api = {
     return request<any[]>(`/inventory${qs}`);
   },
 
+  // 5a-2. Excess Stock Identification & Optimization (E6 / S0 Requirement)
+  getExcessStock: (params?: {
+    location_id?: string;
+    category?: string;
+    search?: string;
+    sort_by?: string;
+    sort_order?: string;
+    limit?: number;
+    skip?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.location_id && params.location_id !== 'all') q.set('location_id', params.location_id);
+    if (params?.category && params.category !== 'All') q.set('category', params.category);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort_by) q.set('sort_by', params.sort_by);
+    if (params?.sort_order) q.set('sort_order', params.sort_order);
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return request<ExcessStockResponse>(`/inventory/excess-stock${qs}`);
+  },
+
   // 5b. Controlled Stock Adjustment (E1)
   adjustStock: (payload: {
     sku: string;
@@ -303,6 +351,18 @@ export const api = {
     }>('/inventory/adjust', {
       method: 'POST',
       body: JSON.stringify(payload)
+    });
+  },
+
+  // 5c. Safe Inventory Deletion (E1 / FR-04)
+  deleteInventoryRecord: (sku: string, location_id: string, reason?: string) => {
+    return request<{
+      success: boolean;
+      message: string;
+      transaction_id?: string;
+    }>(`/inventory/${encodeURIComponent(sku)}/${encodeURIComponent(location_id)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason: reason || 'Zero-stock inventory record retired' })
     });
   },
 

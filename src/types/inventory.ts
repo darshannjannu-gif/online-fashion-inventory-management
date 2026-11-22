@@ -60,6 +60,10 @@ export interface InventoryItem {
   colour?: string;
   priceInr?: number;
   stockStatus?: string;
+  excessThreshold?: number;
+  isExcess?: boolean;
+  excessQuantity?: number;
+  transferableExcess?: number;
   rackSection?: string;
   lastAudited?: string;
   lastUpdated?: string;
@@ -157,6 +161,7 @@ export interface DashboardSummaryData {
     total_skus: number;
     total_stock_units: number;
     low_stock_count: number;
+    excess_stock_count?: number;
     pending_requests_count: number;
     active_transfers_count: number;
     total_valuation_inr: number;
@@ -764,3 +769,42 @@ export interface SupplierReturnsSummary {
     end_date?: string | null;
   };
 }
+
+// E6 - Excess Stock Identification & Inventory Optimization (S0 Requirement)
+export interface ExcessStockItem {
+  inventory_id: string;
+  sku: string;
+  product_name: string;
+  category: string;
+  brand: string;
+  size: string;
+  colour: string;
+  location_id: string;
+  location_name: string;
+  location_type: string;
+  city: string;
+  price_inr: number;
+  quantity_on_hand: number;
+  reserved_quantity: number;
+  available_quantity: number;
+  reorder_level: number;
+  excess_threshold: number;
+  is_excess: boolean;
+  excess_quantity: number;
+  transferable_excess: number;
+  excess_value_inr: number;
+  transferable_value_inr: number;
+  stock_status: string;
+}
+
+export interface ExcessStockResponse {
+  success: boolean;
+  count: number;
+  total_excess_units: number;
+  total_transferable_units: number;
+  total_excess_valuation_inr: number;
+  total_transferable_valuation_inr: number;
+  multiplier_used: number;
+  items: ExcessStockItem[];
+}
+

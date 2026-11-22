@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Modal } from '../modals/Modal';
 import { useInventory } from '../../context/InventoryContext';
 import { api } from '../../services/api';
 import {
@@ -1070,431 +1072,320 @@ export const SupplierReturnsView: React.FC = () => {
       {/* ==================================================== */}
       {/* CREATE RETURN AUTHORIZATION MODAL                     */}
       {/* ==================================================== */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-slate-900 text-white">
-                  <RotateCcw className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">Initiate Supplier Return</h3>
-                  <p className="text-[11px] text-slate-500">
-                    Draft a return authorization against an eligible goods receipt.
-                  </p>
-                </div>
-              </div>
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          resetCreateForm();
+        }}
+        maxWidth="max-w-3xl"
+        icon={
+          <div className="p-2 rounded-xl bg-slate-900 text-white inline-flex">
+            <RotateCcw className="w-4 h-4" />
+          </div>
+        }
+        title="Initiate Supplier Return"
+        subtitle="Draft a return authorization against an eligible goods receipt."
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <div className="text-xs text-slate-500">
+              Draft returns will <strong className="text-slate-700">not</strong> deduct warehouse inventory.
+            </div>
+            <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   setIsCreateModalOpen(false);
                   resetCreateForm();
                 }}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Cancel
               </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-5 flex-1">
-              {createError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2 animate-mac-fade">
-                  <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
-                  <span className="flex-1 font-medium">{createError}</span>
-                </div>
-              )}
-
-              {/* Step 1: Supplier & Order Selection */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Supplier */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    1. Select Active Supplier <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={createSupplierId}
-                    onChange={(e) => handleSelectSupplier(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
-                  >
-                    <option value="">— Select Supplier —</option>
-                    {suppliers
-                      .filter((s) => s.status === 'Active')
-                      .map((sup) => (
-                        <option key={sup.supplier_id} value={sup.supplier_id}>
-                          {sup.supplier_name} ({sup.supplier_id})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-
-                {/* Purchase Order */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    2. Select Purchase Order <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={createPOId}
-                    onChange={(e) => handleSelectPO(e.target.value)}
-                    disabled={!createSupplierId || availablePOs.length === 0}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 disabled:opacity-50"
-                  >
-                    <option value="">
-                      {!createSupplierId
-                        ? 'Select supplier first'
-                        : availablePOs.length === 0
-                        ? 'No POs found'
-                        : '— Select PO —'}
-                    </option>
-                    {availablePOs.map((po) => (
-                      <option key={po.purchase_order_id} value={po.purchase_order_id}>
-                        {po.purchase_order_id} ({po.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Goods Receipt */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    3. Select Goods Receipt <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={createGRID}
-                    onChange={(e) => handleSelectGR(e.target.value)}
-                    disabled={!createPOId || availableGRs.length === 0}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 disabled:opacity-50"
-                  >
-                    <option value="">
-                      {!createPOId
-                        ? 'Select PO first'
-                        : availableGRs.length === 0
-                        ? 'No Goods Receipts found'
-                        : '— Select Goods Receipt —'}
-                    </option>
-                    {availableGRs.map((gr) => (
-                      <option key={gr.goods_receipt_id} value={gr.goods_receipt_id}>
-                        {gr.goods_receipt_id} (Rcvd: {gr.total_received_quantity} pcs)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Step 2: Items Table from Selected Goods Receipt */}
-              {selectedGR && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-t border-black/[0.06] pt-3">
-                    <div>
-                      <h4 className="text-xs font-semibold text-slate-800">
-                        Received SKUs in Goods Receipt {selectedGR.goods_receipt_id}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        Warehouse: {selectedGR.warehouse_name || selectedGR.warehouse_id} • Receipt Date:{' '}
-                        {formatDate(selectedGR.receipt_date)}
-                      </p>
-                    </div>
-                    <span className="text-[11px] font-medium text-slate-500">
-                      Active Lines: {createCalculatedSummary.activeLines} / {selectedGR.received_items.length}
-                    </span>
-                  </div>
-
-                  <div className="border border-black/[0.06] rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-slate-50 text-[11px] font-semibold text-slate-500 border-b border-black/[0.06]">
-                          <th className="py-2.5 px-3">SKU</th>
-                          <th className="py-2.5 px-3">Product Name</th>
-                          <th className="py-2.5 px-3 text-center">Rcvd Qty</th>
-                          <th className="py-2.5 px-3 text-center">Return Qty</th>
-                          <th className="py-2.5 px-3 text-right">Unit Price</th>
-                          <th className="py-2.5 px-3 text-right">Line Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-black/[0.04]">
-                        {selectedGR.received_items.map((item) => {
-                          const currentQty = itemQuantities[item.sku] || 0;
-                          const lineTotal = currentQty * (item.unit_price || 0);
-                          const maxQty = item.received_quantity;
-
-                          return (
-                            <tr key={item.sku} className="hover:bg-slate-50/50">
-                              <td className="py-2.5 px-3 font-mono font-medium text-slate-900">{item.sku}</td>
-                              <td className="py-2.5 px-3 text-slate-700">{item.product_name || '—'}</td>
-                              <td className="py-2.5 px-3 text-center font-medium text-slate-600">
-                                {item.received_quantity}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setItemQuantities((prev) => ({
-                                        ...prev,
-                                        [item.sku]: Math.max(0, (prev[item.sku] || 0) - 1)
-                                      }))
-                                    }
-                                    className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs active:scale-95"
-                                  >
-                                    -
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={maxQty}
-                                    value={currentQty}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(maxQty, parseInt(e.target.value) || 0));
-                                      setItemQuantities((prev) => ({
-                                        ...prev,
-                                        [item.sku]: val
-                                      }));
-                                    }}
-                                    className="w-14 text-center py-1 text-xs font-semibold rounded-md border border-black/[0.08] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setItemQuantities((prev) => ({
-                                        ...prev,
-                                        [item.sku]: Math.min(maxQty, (prev[item.sku] || 0) + 1)
-                                      }))
-                                    }
-                                    className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs active:scale-95"
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 text-right text-slate-600 font-mono">
-                                {formatCurrency(item.unit_price || 0)}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-semibold text-slate-900 font-mono">
-                                {formatCurrency(lineTotal)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-slate-50/80 font-semibold text-xs border-t border-black/[0.06]">
-                          <td colSpan={3} className="py-2.5 px-3 text-slate-700">
-                            Totals
-                          </td>
-                          <td className="py-2.5 px-3 text-center text-slate-900 font-bold">
-                            {createCalculatedSummary.totalQty} pcs
-                          </td>
-                          <td></td>
-                          <td className="py-2.5 px-3 text-right text-slate-900 font-bold font-mono">
-                            {formatCurrency(createCalculatedSummary.totalAmount)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 3: Reason & Notes */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-black/[0.06] pt-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Return Reason <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={returnReason}
-                    onChange={(e) => setReturnReason(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 mb-2"
-                  >
-                    <option value="">— Select Common Reason —</option>
-                    {REASON_PRESETS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-
-                  {returnReason === 'Other' && (
-                    <input
-                      type="text"
-                      placeholder="Specify specific return reason..."
-                      value={customReason}
-                      onChange={(e) => setCustomReason(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
-                    />
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Internal Notes (Optional)
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Add batch inspection details, discrepancy memo..."
-                    value={returnNotes}
-                    onChange={(e) => setReturnNotes(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3 border-t border-black/[0.06] bg-slate-50/50 flex items-center justify-between">
-              <div className="text-xs text-slate-500">
-                Draft returns will <strong className="text-slate-700">not</strong> deduct warehouse inventory.
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateModalOpen(false);
-                    resetCreateForm();
-                  }}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSubmitCreateReturn}
-                  disabled={isSubmittingCreate || createCalculatedSummary.totalQty === 0}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  {isSubmittingCreate && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Save as Draft
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleSubmitCreateReturn}
+                disabled={isSubmittingCreate || createCalculatedSummary.totalQty === 0}
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSubmittingCreate && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Save as Draft
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        }
+      >
+        <div className="space-y-5">
+          {createError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2 animate-mac-fade">
+              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
+              <span className="flex-1 font-medium">{createError}</span>
+            </div>
+          )}
 
-      {/* ==================================================== */}
-      {/* EDIT DRAFT RETURN MODAL                              */}
-      {/* ==================================================== */}
-      {isEditModalOpen && editingReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-slate-900 text-white">
-                  <Edit className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">
-                    Edit Draft Return {editingReturn.return_id}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Supplier: {editingReturn.supplier_name} • Warehouse: {editingReturn.warehouse_name}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setIsEditModalOpen(false);
-                  setEditingReturn(null);
-                }}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+          {/* Step 1: Supplier & Order Selection */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {/* Supplier */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                1. Select Active Supplier <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={createSupplierId}
+                onChange={(e) => handleSelectSupplier(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <option value="">— Select Supplier —</option>
+                {suppliers
+                  .filter((s) => s.status === 'Active')
+                  .map((sup) => (
+                    <option key={sup.supplier_id} value={sup.supplier_id}>
+                      {sup.supplier_name} ({sup.supplier_id})
+                    </option>
+                  ))}
+              </select>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4 flex-1">
-              {editError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
-                  <span className="flex-1 font-medium">{editError}</span>
-                </div>
-              )}
+            {/* Purchase Order */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                2. Select Purchase Order <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={createPOId}
+                onChange={(e) => handleSelectPO(e.target.value)}
+                disabled={!createSupplierId || availablePOs.length === 0}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 disabled:opacity-50"
+              >
+                <option value="">
+                  {!createSupplierId
+                    ? 'Select supplier first'
+                    : availablePOs.length === 0
+                    ? 'No POs found'
+                    : '— Select PO —'}
+                </option>
+                {availablePOs.map((po) => (
+                  <option key={po.purchase_order_id} value={po.purchase_order_id}>
+                    {po.purchase_order_id} ({po.status})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              {/* Items editing table */}
+            {/* Goods Receipt */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                3. Select Goods Receipt <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={createGRID}
+                onChange={(e) => handleSelectGR(e.target.value)}
+                disabled={!createPOId || availableGRs.length === 0}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 disabled:opacity-50"
+              >
+                <option value="">
+                  {!createPOId
+                    ? 'Select PO first'
+                    : availableGRs.length === 0
+                    ? 'No Goods Receipts found'
+                    : '— Select Goods Receipt —'}
+                </option>
+                {availableGRs.map((gr) => (
+                  <option key={gr.goods_receipt_id} value={gr.goods_receipt_id}>
+                    {gr.goods_receipt_id} (Rcvd: {gr.total_received_quantity} pcs)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Step 2: Items Table from Selected Goods Receipt */}
+          {selectedGR && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-t border-black/[0.06] pt-3">
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-800">
+                    Received SKUs in Goods Receipt {selectedGR.goods_receipt_id}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Warehouse: {selectedGR.warehouse_name || selectedGR.warehouse_id} • Receipt Date:{' '}
+                    {formatDate(selectedGR.receipt_date)}
+                  </p>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Active Lines: {createCalculatedSummary.activeLines} / {selectedGR.received_items.length}
+                </span>
+              </div>
+
               <div className="border border-black/[0.06] rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-50 text-[11px] font-semibold text-slate-500 border-b border-black/[0.06]">
                       <th className="py-2.5 px-3">SKU</th>
                       <th className="py-2.5 px-3">Product Name</th>
-                      <th className="py-2.5 px-3 text-center">Rcvd</th>
+                      <th className="py-2.5 px-3 text-center">Rcvd Qty</th>
                       <th className="py-2.5 px-3 text-center">Return Qty</th>
                       <th className="py-2.5 px-3 text-right">Unit Price</th>
                       <th className="py-2.5 px-3 text-right">Line Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/[0.04]">
-                    {editingReturn.items.map((item) => {
-                      const qty = editItemQuantities[item.sku] || 0;
+                    {selectedGR.received_items.map((item) => {
+                      const currentQty = itemQuantities[item.sku] || 0;
+                      const lineTotal = currentQty * (item.unit_price || 0);
                       const maxQty = item.received_quantity;
-                      const lineTot = qty * item.unit_price;
 
                       return (
-                        <tr key={item.sku}>
+                        <tr key={item.sku} className="hover:bg-slate-50/50">
                           <td className="py-2.5 px-3 font-mono font-medium text-slate-900">{item.sku}</td>
-                          <td className="py-2.5 px-3 text-slate-700">{item.product_name}</td>
-                          <td className="py-2.5 px-3 text-center text-slate-500">{item.received_quantity}</td>
+                          <td className="py-2.5 px-3 text-slate-700">{item.product_name || '—'}</td>
+                          <td className="py-2.5 px-3 text-center font-medium text-slate-600">
+                            {item.received_quantity}
+                          </td>
                           <td className="py-2.5 px-3 text-center">
-                            <input
-                              type="number"
-                              min="0"
-                              max={maxQty}
-                              value={qty}
-                              onChange={(e) => {
-                                const val = Math.max(0, Math.min(maxQty, parseInt(e.target.value) || 0));
-                                setEditItemQuantities((prev) => ({
-                                  ...prev,
-                                  [item.sku]: val
-                                }));
-                              }}
-                              className="w-16 text-center py-1 text-xs font-semibold rounded-md border border-black/[0.08] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
-                            />
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItemQuantities((prev) => ({
+                                    ...prev,
+                                    [item.sku]: Math.max(0, (prev[item.sku] || 0) - 1)
+                                  }))
+                                }
+                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs active:scale-95 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                max={maxQty}
+                                value={currentQty}
+                                onChange={(e) => {
+                                  const val = Math.max(0, Math.min(maxQty, parseInt(e.target.value) || 0));
+                                  setItemQuantities((prev) => ({
+                                    ...prev,
+                                    [item.sku]: val
+                                  }));
+                                }}
+                                className="w-14 text-center py-1 text-xs font-semibold rounded-md border border-black/[0.08] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItemQuantities((prev) => ({
+                                    ...prev,
+                                    [item.sku]: Math.min(maxQty, (prev[item.sku] || 0) + 1)
+                                  }))
+                                }
+                                className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center text-xs active:scale-95 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
                           </td>
                           <td className="py-2.5 px-3 text-right text-slate-600 font-mono">
-                            {formatCurrency(item.unit_price)}
+                            {formatCurrency(item.unit_price || 0)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-semibold text-slate-900 font-mono">
-                            {formatCurrency(lineTot)}
+                            {formatCurrency(lineTotal)}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-50/80 font-semibold text-xs border-t border-black/[0.06]">
+                      <td colSpan={3} className="py-2.5 px-3 text-slate-700">
+                        Totals
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-slate-900 font-bold">
+                        {createCalculatedSummary.totalQty} pcs
+                      </td>
+                      <td></td>
+                      <td className="py-2.5 px-3 text-right text-slate-900 font-bold font-mono">
+                        {formatCurrency(createCalculatedSummary.totalAmount)}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
+            </div>
+          )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Return Reason <span className="text-rose-500">*</span>
-                </label>
+          {/* Step 3: Reason & Notes */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-black/[0.06] pt-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Return Reason <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={returnReason}
+                onChange={(e) => setReturnReason(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800 mb-2"
+              >
+                <option value="">— Select Common Reason —</option>
+                {REASON_PRESETS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+
+              {returnReason === 'Other' && (
                 <input
                   type="text"
-                  value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="Specify specific return reason..."
+                  value={customReason}
+                  onChange={(e) => setCustomReason(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
-                <textarea
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
-                />
-              </div>
+              )}
             </div>
 
-            <div className="px-6 py-3 border-t border-black/[0.06] bg-slate-50/50 flex items-center justify-end gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Internal Notes (Optional)
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Add batch inspection details, discrepancy memo..."
+                value={returnNotes}
+                onChange={(e) => setReturnNotes(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
+              />
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ==================================================== */}
+      {/* EDIT DRAFT RETURN MODAL                              */}
+      {/* ==================================================== */}
+      {editingReturn && (
+        <Modal
+          isOpen={isEditModalOpen}
+          onClose={() => {
+            setIsEditModalOpen(false);
+            setEditingReturn(null);
+          }}
+          maxWidth="max-w-2xl"
+          icon={
+            <div className="p-2 rounded-xl bg-slate-900 text-white inline-flex">
+              <Edit className="w-4 h-4" />
+            </div>
+          }
+          title={`Edit Draft Return ${editingReturn.return_id}`}
+          subtitle={`Supplier: ${editingReturn.supplier_name} • Warehouse: ${editingReturn.warehouse_name}`}
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
               <button
                 type="button"
                 onClick={() => {
                   setIsEditModalOpen(false);
                   setEditingReturn(null);
                 }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors"
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -1502,34 +1393,147 @@ export const SupplierReturnsView: React.FC = () => {
                 type="button"
                 onClick={handleSubmitEditReturn}
                 disabled={isSubmittingEdit}
-                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
                 {isSubmittingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save Changes
               </button>
             </div>
+          }
+        >
+          <div className="space-y-4">
+            {editError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
+                <span className="flex-1 font-medium">{editError}</span>
+              </div>
+            )}
+
+            {/* Items editing table */}
+            <div className="border border-black/[0.06] rounded-xl overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-[11px] font-semibold text-slate-500 border-b border-black/[0.06]">
+                    <th className="py-2.5 px-3">SKU</th>
+                    <th className="py-2.5 px-3">Product Name</th>
+                    <th className="py-2.5 px-3 text-center">Rcvd</th>
+                    <th className="py-2.5 px-3 text-center">Return Qty</th>
+                    <th className="py-2.5 px-3 text-right">Unit Price</th>
+                    <th className="py-2.5 px-3 text-right">Line Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.04]">
+                  {editingReturn.items.map((item) => {
+                    const qty = editItemQuantities[item.sku] || 0;
+                    const maxQty = item.received_quantity;
+                    const lineTot = qty * item.unit_price;
+
+                    return (
+                      <tr key={item.sku}>
+                        <td className="py-2.5 px-3 font-mono font-medium text-slate-900">{item.sku}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{item.product_name}</td>
+                        <td className="py-2.5 px-3 text-center text-slate-500">{item.received_quantity}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <input
+                            type="number"
+                            min="0"
+                            max={maxQty}
+                            value={qty}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.min(maxQty, parseInt(e.target.value) || 0));
+                              setEditItemQuantities((prev) => ({
+                                ...prev,
+                                [item.sku]: val
+                              }));
+                            }}
+                            className="w-16 text-center py-1 text-xs font-semibold rounded-md border border-black/[0.08] bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-600 font-mono">
+                          {formatCurrency(item.unit_price)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-semibold text-slate-900 font-mono">
+                          {formatCurrency(lineTot)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Return Reason <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+              <textarea
+                rows={2}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
+              />
+            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* SUBMIT FOR APPROVAL CONFIRMATION MODAL               */}
       {/* ==================================================== */}
-      {isSubmitModalOpen && actionReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
-                <Send className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">Submit Return for Approval</h3>
-                <p className="text-xs text-slate-500">
-                  Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
-                </p>
-              </div>
+      {actionReturn && (
+        <Modal
+          isOpen={isSubmitModalOpen}
+          onClose={() => {
+            setIsSubmitModalOpen(false);
+            setActionReturn(null);
+          }}
+          maxWidth="max-w-md"
+          icon={
+            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 inline-flex">
+              <Send className="w-5 h-5" />
             </div>
-
+          }
+          title="Submit Return for Approval"
+          subtitle={
+            <span>
+              Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
+            </span>
+          }
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSubmitModalOpen(false);
+                  setActionReturn(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSubmit}
+                disabled={isActionLoading}
+                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm Submission
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
             {actionError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {actionError}
@@ -1558,50 +1562,57 @@ export const SupplierReturnsView: React.FC = () => {
                 </span>
               </div>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSubmitModalOpen(false);
-                  setActionReturn(null);
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmSubmit}
-                disabled={isActionLoading}
-                className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Submission
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* APPROVE RETURN MODAL                                 */}
       {/* ==================================================== */}
-      {isApproveModalOpen && actionReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">Approve Supplier Return</h3>
-                <p className="text-xs text-slate-500">
-                  Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
-                </p>
-              </div>
+      {actionReturn && (
+        <Modal
+          isOpen={isApproveModalOpen}
+          onClose={() => {
+            setIsApproveModalOpen(false);
+            setActionReturn(null);
+          }}
+          maxWidth="max-w-md"
+          icon={
+            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 inline-flex">
+              <CheckCircle2 className="w-5 h-5" />
             </div>
-
+          }
+          title="Approve Supplier Return"
+          subtitle={
+            <span>
+              Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
+            </span>
+          }
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsApproveModalOpen(false);
+                  setActionReturn(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmApprove}
+                disabled={isActionLoading}
+                className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Authorize Return
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
             {actionError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {actionError}
@@ -1629,50 +1640,57 @@ export const SupplierReturnsView: React.FC = () => {
                 </span>
               </div>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsApproveModalOpen(false);
-                  setActionReturn(null);
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmApprove}
-                disabled={isActionLoading}
-                className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Authorize Return
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* REJECT RETURN MODAL                                  */}
       {/* ==================================================== */}
-      {isRejectModalOpen && actionReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-rose-50 text-rose-600">
-                <XCircle className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">Reject Supplier Return</h3>
-                <p className="text-xs text-slate-500">
-                  Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
-                </p>
-              </div>
+      {actionReturn && (
+        <Modal
+          isOpen={isRejectModalOpen}
+          onClose={() => {
+            setIsRejectModalOpen(false);
+            setActionReturn(null);
+          }}
+          maxWidth="max-w-md"
+          icon={
+            <div className="p-2 rounded-xl bg-rose-50 text-rose-600 inline-flex">
+              <XCircle className="w-5 h-5" />
             </div>
-
+          }
+          title="Reject Supplier Return"
+          subtitle={
+            <span>
+              Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
+            </span>
+          }
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRejectModalOpen(false);
+                  setActionReturn(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReject}
+                disabled={isActionLoading || !rejectionReason.trim()}
+                className="px-5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm Rejection
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
             {actionError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {actionError}
@@ -1691,50 +1709,57 @@ export const SupplierReturnsView: React.FC = () => {
                 className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-rose-500/20 text-slate-800"
               />
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRejectModalOpen(false);
-                  setActionReturn(null);
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReject}
-                disabled={isActionLoading || !rejectionReason.trim()}
-                className="px-5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Rejection
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* CANCEL RETURN MODAL                                  */}
       {/* ==================================================== */}
-      {isCancelModalOpen && actionReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-zinc-100 text-zinc-600">
-                <Ban className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">Cancel Draft Return</h3>
-                <p className="text-xs text-slate-500">
-                  Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
-                </p>
-              </div>
+      {actionReturn && (
+        <Modal
+          isOpen={isCancelModalOpen}
+          onClose={() => {
+            setIsCancelModalOpen(false);
+            setActionReturn(null);
+          }}
+          maxWidth="max-w-md"
+          icon={
+            <div className="p-2 rounded-xl bg-zinc-100 text-zinc-600 inline-flex">
+              <Ban className="w-5 h-5" />
             </div>
-
+          }
+          title="Cancel Draft Return"
+          subtitle={
+            <span>
+              Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
+            </span>
+          }
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCancelModalOpen(false);
+                  setActionReturn(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={isActionLoading}
+                className="px-5 py-2 text-xs font-semibold text-white bg-zinc-800 hover:bg-zinc-900 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm Cancellation
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
             {actionError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {actionError}
@@ -1753,50 +1778,57 @@ export const SupplierReturnsView: React.FC = () => {
                 className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-black/[0.08] focus:outline-none focus:ring-2 focus:ring-slate-900/10 text-slate-800"
               />
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCancelModalOpen(false);
-                  setActionReturn(null);
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmCancel}
-                disabled={isActionLoading}
-                className="px-5 py-2 text-xs font-semibold text-white bg-zinc-800 hover:bg-zinc-900 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Cancellation
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* DISPATCH CONFIRMATION MODAL (EXPLICIT WARNING)       */}
       {/* ==================================================== */}
-      {isDispatchModalOpen && actionReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-2xl shadow-mac-pop border border-black/[0.08] w-full max-w-lg p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600">
-                <Truck className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">Dispatch Supplier Return</h3>
-                <p className="text-xs text-slate-500">
-                  Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
-                </p>
-              </div>
+      {actionReturn && (
+        <Modal
+          isOpen={isDispatchModalOpen}
+          onClose={() => {
+            setIsDispatchModalOpen(false);
+            setActionReturn(null);
+          }}
+          maxWidth="max-w-lg"
+          icon={
+            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 inline-flex">
+              <Truck className="w-5 h-5" />
             </div>
-
+          }
+          title="Dispatch Supplier Return"
+          subtitle={
+            <span>
+              Return ID: <strong className="font-mono text-slate-700">{actionReturn.return_id}</strong>
+            </span>
+          }
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDispatchModalOpen(false);
+                  setActionReturn(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDispatch}
+                disabled={isActionLoading}
+                className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm & Dispatch Stock
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-5">
             {/* Warning Alert Banner */}
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -1838,37 +1870,24 @@ export const SupplierReturnsView: React.FC = () => {
                 </tbody>
               </table>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDispatchModalOpen(false);
-                  setActionReturn(null);
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDispatch}
-                disabled={isActionLoading}
-                className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-mac-card active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isActionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm & Dispatch Stock
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ==================================================== */}
       {/* TRACKING & CHRONOLOGICAL AUDIT TIMELINE DRAWER       */}
       {/* ==================================================== */}
-      {isTrackingDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-sm animate-mac-fade">
+      {isTrackingDrawerOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex justify-end bg-black/40 backdrop-blur-sm animate-modal-backdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsTrackingDrawerOpen(false);
+                setTrackingData(null);
+              }
+            }}
+          >
           <div className="bg-white w-full max-w-xl h-full shadow-mac-pop border-l border-black/[0.08] flex flex-col overflow-hidden animate-slide-left">
             {/* Drawer Header */}
             <div className="px-6 py-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/70">
@@ -2062,7 +2081,8 @@ export const SupplierReturnsView: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

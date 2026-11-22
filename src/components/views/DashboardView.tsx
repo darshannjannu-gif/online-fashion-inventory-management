@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { useInventory } from '../../context/InventoryContext';
 import { MetricCard } from '../mac/MetricCard';
 import { InventoryCharts } from '../mac/InventoryCharts';
+import { AddProductModal } from '../modals/AddProductModal';
+import { AdjustStockModal } from '../modals/AdjustStockModal';
+import { NewRequestModal } from '../modals/NewRequestModal';
+import { NewTransferModal } from '../modals/NewTransferModal';
 import {
   Boxes,
   Shirt,
@@ -15,7 +19,8 @@ import {
   ArrowRight,
   Clock,
   Database,
-  AlertCircle
+  AlertCircle,
+  Layers
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
@@ -33,6 +38,11 @@ export const DashboardView: React.FC = () => {
     isBackendConnected,
     showToast
   } = useInventory();
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [isAdjustModalOpen, setIsAdjustModalOpen] = useState<boolean>(false);
+  const [isRequestModalOpen, setIsRequestModalOpen] = useState<boolean>(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
 
   const selectedLoc = locations.find((l) => l.id === selectedLocationId);
   const selectedLocName =
@@ -126,32 +136,32 @@ export const DashboardView: React.FC = () => {
           </p>
         </div>
 
-        {/* Quick Launch Buttons (Informational cues as actions will be implemented in next phase) */}
+        {/* Quick Launch Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => showToast('Workflow actions will be implemented and tested in the next phase.')}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white text-slate-900 hover:bg-slate-100 transition-all shadow-sm flex items-center gap-1.5"
+            onClick={() => setIsAddModalOpen(true)}
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white text-slate-900 hover:bg-slate-100 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add SKU</span>
           </button>
           <button
-            onClick={() => showToast('Stock adjustment workflow will be implemented in the next phase.')}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5"
+            onClick={() => setIsAdjustModalOpen(true)}
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Adjust Stock</span>
           </button>
           <button
-            onClick={() => showToast('Stock request workflow will be implemented in the next phase.')}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5"
+            onClick={() => setIsRequestModalOpen(true)}
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5 cursor-pointer"
           >
             <GitPullRequest className="w-3.5 h-3.5" />
             <span>New Request</span>
           </button>
           <button
-            onClick={() => showToast('Transfer dispatch workflow will be implemented in the next phase.')}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5"
+            onClick={() => setIsTransferModalOpen(true)}
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white/15 hover:bg-white/25 text-white transition-all border border-white/20 flex items-center gap-1.5 cursor-pointer"
           >
             <Truck className="w-3.5 h-3.5" />
             <span>Transfer</span>
@@ -160,7 +170,7 @@ export const DashboardView: React.FC = () => {
       </div>
 
       {/* KPI Cards Row (Real Atlas Metrics) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
         <MetricCard
           title="Total SKUs"
           value={isLoading ? '...' : metrics.totalSKUs.toLocaleString()}
@@ -185,6 +195,16 @@ export const DashboardView: React.FC = () => {
           badge={metrics.lowStockSKUs > 0 ? 'Action Req' : 'Healthy'}
           badgeColor={metrics.lowStockSKUs > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}
           trend={{ value: `${metrics.lowStockSKUs} critical`, isPositive: false }}
+          onClick={() => setActivePage('inventory')}
+        />
+        <MetricCard
+          title="Excess Stock"
+          value={isLoading ? '...' : (metrics.excessStockCount ?? 0).toLocaleString()}
+          subtext="> 2.5× Reorder Level"
+          icon={Layers}
+          badge={(metrics.excessStockCount ?? 0) > 0 ? 'Optimization' : 'Optimal'}
+          badgeColor={(metrics.excessStockCount ?? 0) > 0 ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'}
+          trend={{ value: `${metrics.excessStockCount ?? 0} batches`, isPositive: true }}
           onClick={() => setActivePage('inventory')}
         />
         <MetricCard
@@ -400,6 +420,27 @@ export const DashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Quick Action Modals */}
+      <AddProductModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+      />
+
+      <AdjustStockModal
+        isOpen={isAdjustModalOpen}
+        onClose={() => setIsAdjustModalOpen(false)}
+      />
+
+      <NewRequestModal
+        isOpen={isRequestModalOpen}
+        onClose={() => setIsRequestModalOpen(false)}
+      />
+
+      <NewTransferModal
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+      />
     </div>
   );
 };

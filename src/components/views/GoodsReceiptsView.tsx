@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useInventory } from '../../context/InventoryContext';
+import { Modal } from '../modals/Modal';
 import { api } from '../../services/api';
 import {
   GoodsReceipt,

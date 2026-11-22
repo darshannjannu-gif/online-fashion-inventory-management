@@ -18,6 +18,7 @@ import {
   FileText,
   Building2
 } from 'lucide-react';
+import { Modal } from '../modals/Modal';
 
 export const SupplierPaymentsView: React.FC = () => {
   const { currentUser, showToast } = useInventory();
@@ -339,92 +340,87 @@ export const SupplierPaymentsView: React.FC = () => {
       </div>
 
       {/* MODAL: Payment Receipt Voucher */}
-      {isDetailModalOpen && selectedPayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl border border-black/[0.08] shadow-2xl max-w-lg w-full flex flex-col overflow-hidden animate-scale-up">
-            <div className="p-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700">
-                  <Receipt className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    Payment Voucher
-                    <span className="font-mono text-emerald-600">{selectedPayment.payment_id}</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">Immutable internal settlement record</p>
-                </div>
-              </div>
+      {selectedPayment && (
+        <Modal
+          isOpen={isDetailModalOpen}
+          onClose={() => setIsDetailModalOpen(false)}
+          maxWidth="max-w-lg"
+          icon={
+            <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 inline-flex">
+              <Receipt className="w-4 h-4" />
+            </span>
+          }
+          title={
+            <span className="flex items-center gap-2">
+              Payment Voucher
+              <span className="font-mono text-emerald-600">{selectedPayment.payment_id}</span>
+            </span>
+          }
+          subtitle="Immutable internal settlement record"
+          footer={
+            <div className="flex justify-end w-full">
               <button
+                type="button"
                 onClick={() => setIsDetailModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs">
-              {/* Voucher amount banner */}
-              <div className="p-4 bg-emerald-50/80 rounded-xl border border-emerald-200/80 text-center">
-                <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider block mb-1">
-                  Settled Amount
-                </span>
-                <span className="text-3xl font-extrabold text-emerald-700">
-                  ₹{selectedPayment.amount?.toFixed(2)}
-                </span>
-              </div>
-
-              {/* Grid details */}
-              <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200/60">
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Supplier</span>
-                  <span className="font-semibold text-slate-800">{selectedPayment.supplier_name}</span>
-                  <span className="text-slate-400 block text-[10px] font-mono">({selectedPayment.supplier_id})</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Linked Invoice</span>
-                  <span className="font-mono font-semibold text-slate-800">{selectedPayment.invoice_id}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Payment Date</span>
-                  <span className="font-medium text-slate-800">{selectedPayment.payment_date}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Payment Method</span>
-                  <div className="mt-0.5">{renderMethodBadge(selectedPayment.payment_method)}</div>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Reference / UTR #</span>
-                  <span className="font-mono text-slate-700">{selectedPayment.reference_number || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Recorded By</span>
-                  <span className="font-medium text-slate-800">{selectedPayment.recorded_by_name || selectedPayment.recorded_by}</span>
-                </div>
-              </div>
-
-              {selectedPayment.notes && (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 text-slate-600">
-                  <span className="font-semibold text-slate-700 block mb-0.5">Voucher Remarks:</span>
-                  {selectedPayment.notes}
-                </div>
-              )}
-
-              <div className="p-3 bg-slate-100/70 rounded-xl text-[11px] text-slate-500">
-                Timestamp: <code>{selectedPayment.created_at}</code>
-              </div>
-            </div>
-
-            <div className="p-3 border-t border-black/[0.06] bg-slate-50 flex justify-end">
-              <button
-                onClick={() => setIsDetailModalOpen(false)}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all"
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all cursor-pointer"
               >
                 Close
               </button>
             </div>
+          }
+        >
+          <div className="space-y-4 text-xs">
+            {/* Voucher amount banner */}
+            <div className="p-4 bg-emerald-50/80 rounded-xl border border-emerald-200/80 text-center">
+              <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider block mb-1">
+                Settled Amount
+              </span>
+              <span className="text-3xl font-extrabold text-emerald-700">
+                ₹{selectedPayment.amount?.toFixed(2)}
+              </span>
+            </div>
+
+            {/* Grid details */}
+            <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200/60">
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Supplier</span>
+                <span className="font-semibold text-slate-800">{selectedPayment.supplier_name}</span>
+                <span className="text-slate-400 block text-[10px] font-mono">({selectedPayment.supplier_id})</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Linked Invoice</span>
+                <span className="font-mono font-semibold text-slate-800">{selectedPayment.invoice_id}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Payment Date</span>
+                <span className="font-medium text-slate-800">{selectedPayment.payment_date}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Payment Method</span>
+                <div className="mt-0.5">{renderMethodBadge(selectedPayment.payment_method)}</div>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Reference / UTR #</span>
+                <span className="font-mono text-slate-700">{selectedPayment.reference_number || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Recorded By</span>
+                <span className="font-medium text-slate-800">{selectedPayment.recorded_by_name || selectedPayment.recorded_by}</span>
+              </div>
+            </div>
+
+            {selectedPayment.notes && (
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 text-slate-600">
+                <span className="font-semibold text-slate-700 block mb-0.5">Voucher Remarks:</span>
+                {selectedPayment.notes}
+              </div>
+            )}
+
+            <div className="p-3 bg-slate-100/70 rounded-xl text-[11px] text-slate-500">
+              Timestamp: <code>{selectedPayment.created_at}</code>
+            </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

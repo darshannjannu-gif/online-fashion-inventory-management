@@ -72,6 +72,7 @@ interface InventoryContextType {
     totalSKUs: number;
     totalStockUnits: number;
     lowStockSKUs: number;
+    excessStockCount: number;
     pendingRequests: number;
     activeTransfers: number;
     totalValuation: number;
@@ -79,7 +80,12 @@ interface InventoryContextType {
   getProductStock: (productIdOrSku: string, locationId?: string) => number;
   detailedInventory: InventoryItem[];
   inventory: InventoryItem[];
-  addProduct: (product: any) => void;
+  addProduct: (product: any) => Promise<{ success: boolean; message: string }>;
+  deleteInventoryRecord: (
+    sku: string,
+    locationId: string,
+    reason?: string
+  ) => Promise<{ success: boolean; message: string }>;
   adjustStock: (
     skuOrId: string,
     locationIdOrDelta: any,
@@ -374,6 +380,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         totalSKUs: dashboardData.metrics.total_skus,
         totalStockUnits: dashboardData.metrics.total_stock_units,
         lowStockSKUs: dashboardData.metrics.low_stock_count,
+        excessStockCount: dashboardData.metrics.excess_stock_count ?? 0,
         pendingRequests: dashboardData.metrics.pending_requests_count,
         activeTransfers: dashboardData.metrics.active_transfers_count,
         totalValuation: dashboardData.metrics.total_valuation_inr
@@ -383,11 +390,63 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       totalSKUs: products.length,
       totalStockUnits: products.reduce((acc, p) => acc + (p.totalStock || 0), 0),
       lowStockSKUs: lowStockItems.length,
+      excessStockCount: 0,
       pendingRequests: requests.filter((r) => r.status.toLowerCase() === 'pending').length,
       activeTransfers: transfers.filter((t) => t.status.toLowerCase() === 'dispatched').length,
       totalValuation: products.reduce((acc, p) => acc + (p.totalStock || 0) * p.retailPrice, 0)
     };
   }, [dashboardData, products, lowStockItems, requests, transfers]);
+
+  // E1 / FR-02 & FR-04: Register New Product / SKU
+  const addProduct = useCallback(
+    async (productData: any): Promise<{ success: boolean; message: string }> => {
+      try {
+        const payload = {
+          sku: productData.sku,
+          product_name: productData.name || productData.product_name,
+          category: productData.category,
+          brand: productData.brand || 'Atelier',
+          style_code: productData.style_code,
+          colour: productData.colorName || productData.colour || 'Standard',
+          size: Array.isArray(productData.sizes) ? productData.sizes[0] : (productData.size || 'M'),
+          price_inr: productData.retailPrice !== undefined ? Number(productData.retailPrice) : (productData.price_inr !== undefined ? Number(productData.price_inr) : 999),
+          reorder_level: productData.minSafetyStock !== undefined ? Number(productData.minSafetyStock) : (productData.reorder_level !== undefined ? Number(productData.reorder_level) : 12),
+          initial_stock: productData.initialStock !== undefined ? Number(productData.initialStock) : (productData.initial_stock !== undefined ? Number(productData.initial_stock) : 0),
+          initial_location_id: productData.initialLocation || productData.initial_location_id || 'WH01'
+        };
+        const res = await api.createProduct(payload);
+        showToast(res.message || 'Product registered successfully');
+        await loadBackendData(selectedLocationId);
+        return { success: true, message: res.message || 'Product registered' };
+      } catch (err: any) {
+        const msg = err.message || 'Failed to create product';
+        showToast(msg);
+        return { success: false, message: msg };
+      }
+    },
+    [loadBackendData, selectedLocationId, showToast]
+  );
+
+  // E1 / FR-04: Delete Zero-Stock Inventory Record safely
+  const deleteInventoryRecord = useCallback(
+    async (
+      sku: string,
+      locationId: string,
+      reason?: string
+    ): Promise<{ success: boolean; message: string }> => {
+      try {
+        const res = await api.deleteInventoryRecord(sku, locationId, reason);
+        showToast(res.message || 'Inventory record deleted successfully');
+        await loadBackendData(selectedLocationId);
+        return { success: true, message: res.message || 'Inventory record deleted' };
+      } catch (err: any) {
+        const msg = err.message || 'Failed to delete inventory record';
+        showToast(msg);
+        return { success: false, message: msg };
+      }
+    },
+    [loadBackendData, selectedLocationId, showToast]
+  );
 
   // E1 - Controlled Stock Adjustment with real-time audit logging
   const adjustStock = useCallback(
@@ -711,7 +770,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         metrics,
         getProductStock,
         inventory: detailedInventory,
-        addProduct: () => showToast('Product creation workflow will be implemented in the next phase.'),
+        addProduct,
+        deleteInventoryRecord,
         adjustStock,
         createStockRequest,
         approveStockRequest,

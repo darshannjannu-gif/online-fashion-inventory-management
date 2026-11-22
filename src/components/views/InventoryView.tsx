@@ -1,5 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useInventory } from '../../context/InventoryContext';
+import { api } from '../../services/api';
+import { ExcessStockResponse, ExcessStockItem } from '../../types/inventory';
 import {
   RefreshCw,
   Search,
@@ -14,11 +16,16 @@ import {
   ShieldCheck,
   CheckCircle2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  TrendingUp,
+  ArrowUpRight,
+  Info,
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { AdjustStockModal } from '../modals/AdjustStockModal';
 import { ConsistencyAuditModal } from '../modals/ConsistencyAuditModal';
-import { canAdjustStock, canRunAudit } from '../../utils/permissions';
+import { canAdjustStock, canRunAudit, canDeleteInventoryRecord } from '../../utils/permissions';
 
 export const InventoryView: React.FC = () => {
   const {
@@ -28,10 +35,11 @@ export const InventoryView: React.FC = () => {
     isLoading,
     refreshData,
     showToast,
-    currentUser
+    currentUser,
+    deleteInventoryRecord
   } = useInventory();
 
-  const [activeTab, setActiveTab] = useState<'detailed' | 'matrix'>('detailed');
+  const [activeTab, setActiveTab] = useState<'detailed' | 'matrix' | 'excess'>('detailed');
   const [search, setSearch] = useState('');
   const [selectedLocationFilter, setSelectedLocationFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -39,11 +47,47 @@ export const InventoryView: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const pageSize = 35;
 
+  // E6 - Excess Stock State
+  const [excessData, setExcessData] = useState<ExcessStockResponse | null>(null);
+  const [isExcessLoading, setIsExcessLoading] = useState<boolean>(false);
+  const [excessPage, setExcessPage] = useState<number>(1);
+  const [excessSortBy, setExcessSortBy] = useState<string>('excess_quantity');
+  const [excessSortOrder, setExcessSortOrder] = useState<string>('desc');
+  const excessPageSize = 35;
+
   // Selected item for modal
   const [adjustModalOpen, setAdjustModalOpen] = useState<boolean>(false);
   const [auditModalOpen, setAuditModalOpen] = useState<boolean>(false);
   const [modalTargetSku, setModalTargetSku] = useState<string>('');
   const [modalTargetLoc, setModalTargetLoc] = useState<string>('WH01');
+
+  // E6 - Excess Stock Fetcher
+  const loadExcessStock = useCallback(async () => {
+    setIsExcessLoading(true);
+    try {
+      const res = await api.getExcessStock({
+        location_id: selectedLocationFilter,
+        category: categoryFilter,
+        search: search,
+        sort_by: excessSortBy,
+        sort_order: excessSortOrder,
+        limit: 1000
+      });
+      setExcessData(res);
+      setExcessPage(1);
+    } catch (err: any) {
+      console.error('Failed to load excess stock:', err);
+      showToast(err.message || 'Failed to load excess stock');
+    } finally {
+      setIsExcessLoading(false);
+    }
+  }, [selectedLocationFilter, categoryFilter, search, excessSortBy, excessSortOrder, showToast]);
+
+  useEffect(() => {
+    if (activeTab === 'excess') {
+      loadExcessStock();
+    }
+  }, [activeTab, loadExcessStock]);
 
   const openAdjustmentModal = (sku: string, locationId: string) => {
     setModalTargetSku(sku);
@@ -87,6 +131,9 @@ export const InventoryView: React.FC = () => {
         matchesStatus = qoh > 0 && qoh <= reorder;
       } else if (statusFilter === 'normal') {
         matchesStatus = qoh > reorder;
+      } else if (statusFilter === 'excess') {
+        const threshold = Math.ceil((item.reorderLevel ?? 10) * 2.5);
+        matchesStatus = qoh > threshold;
       }
 
       return matchesSearch && matchesLocation && matchesCategory && matchesStatus;
@@ -99,6 +146,14 @@ export const InventoryView: React.FC = () => {
     const start = (currentPage - 1) * pageSize;
     return filteredInventory.slice(start, start + pageSize);
   }, [filteredInventory, currentPage, pageSize]);
+
+  // Excess items pagination & views
+  const excessItems = excessData?.items || [];
+  const excessTotalPages = Math.max(1, Math.ceil(excessItems.length / excessPageSize));
+  const paginatedExcessItems = useMemo(() => {
+    const start = (excessPage - 1) * excessPageSize;
+    return excessItems.slice(start, start + excessPageSize);
+  }, [excessItems, excessPage, excessPageSize]);
 
   // Filtered matrix
   const filteredMatrix = useMemo(() => {
@@ -133,7 +188,41 @@ export const InventoryView: React.FC = () => {
 
   const totalAvailable = totalQOH - totalReserved;
 
+  const handleExportExcessCSV = () => {
+    if (!excessData || excessData.items.length === 0) {
+      showToast('No excess stock records to export.');
+      return;
+    }
+    let csv =
+      'SKU,Product Name,Category,Brand,Size,Colour,Price (INR),Location ID,Location Name,On Hand,Reserved,Available,Reorder Level,Excess Threshold (2.5x),Excess Qty,Transferable Excess,Excess Valuation (INR),Transferable Valuation (INR)\n';
+
+    excessData.items.forEach((item) => {
+      csv += `"${item.sku}","${item.product_name || ''}","${item.category || ''}","${
+        item.brand || ''
+      }","${item.size || ''}","${item.colour || ''}",${item.price_inr || 0},"${item.location_id}","${
+        item.location_name || ''
+      }",${item.quantity_on_hand},${item.reserved_quantity},${item.available_quantity},${item.reorder_level},${
+        item.excess_threshold
+      },${item.excess_quantity},${item.transferable_excess},${item.excess_value_inr},${item.transferable_value_inr}\n`;
+    });
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `excess_stock_optimization_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast(`Downloaded excess stock report (${excessData.items.length} records).`);
+  };
+
   const handleExportCSV = () => {
+    if (activeTab === 'excess') {
+      handleExportExcessCSV();
+      return;
+    }
+
     let csv =
       'SKU,Product Name,Category,Brand,Size,Colour,Price (INR),Location ID,Location Name,On Hand,Reserved,Available,Reorder Level,Status\n';
 
@@ -196,7 +285,7 @@ export const InventoryView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Dual Tab Switcher */}
+          {/* Tri-Tab Switcher (E1 / Matrix / E6 Excess Stock) */}
           <div className="flex items-center p-1 bg-slate-100 rounded-xl">
             <button
               onClick={() => setActiveTab('detailed')}
@@ -217,6 +306,17 @@ export const InventoryView: React.FC = () => {
               }`}
             >
               Stock Matrix
+            </button>
+            <button
+              onClick={() => setActiveTab('excess')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                activeTab === 'excess'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-purple-600 hover:text-purple-900 hover:bg-purple-50/50'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Excess Stock (S0)</span>
             </button>
           </div>
 
@@ -267,35 +367,89 @@ export const InventoryView: React.FC = () => {
       </div>
 
       {/* Stock Summary Metrics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
-          <div className="text-[10px] text-slate-400 uppercase font-semibold">Tracked Allocations</div>
-          <div className="text-lg font-bold font-mono text-slate-900 mt-1">
-            {filteredInventory.length} <span className="text-xs font-normal text-slate-500">items</span>
+      {activeTab === 'excess' ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
+          <div className="p-3.5 rounded-2xl bg-white border border-purple-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-purple-700 uppercase font-semibold flex items-center gap-1">
+              <Layers className="w-3 h-3 text-purple-600" />
+              <span>Excess Batches</span>
+            </div>
+            <div className="text-lg font-bold font-mono text-purple-900 mt-1">
+              {isExcessLoading ? '...' : (excessData?.count ?? 0).toLocaleString()} <span className="text-xs font-normal text-purple-600">items</span>
+            </div>
           </div>
-        </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
-          <div className="text-[10px] text-slate-400 uppercase font-semibold">Quantity on Hand</div>
-          <div className="text-lg font-bold font-mono text-slate-900 mt-1">
-            {totalQOH.toLocaleString()} <span className="text-xs font-normal text-slate-500">units</span>
+          <div className="p-3.5 rounded-2xl bg-white border border-purple-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-purple-700 uppercase font-semibold flex items-center gap-1">
+              <TrendingUp className="w-3 h-3 text-purple-600" />
+              <span>Excess Units</span>
+            </div>
+            <div className="text-lg font-bold font-mono text-purple-900 mt-1">
+              {isExcessLoading ? '...' : (excessData?.total_excess_units ?? 0).toLocaleString()} <span className="text-xs font-normal text-purple-600">units</span>
+            </div>
           </div>
-        </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
-          <div className="text-[10px] text-amber-700/80 uppercase font-semibold">Reserved Stock</div>
-          <div className="text-lg font-bold font-mono text-amber-700 mt-1">
-            {totalReserved.toLocaleString()} <span className="text-xs font-normal text-amber-600">units</span>
+          <div className="p-3.5 rounded-2xl bg-white border border-emerald-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-emerald-700 uppercase font-semibold flex items-center gap-1">
+              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+              <span>Transferable Excess</span>
+            </div>
+            <div className="text-lg font-bold font-mono text-emerald-700 mt-1">
+              {isExcessLoading ? '...' : (excessData?.total_transferable_units ?? 0).toLocaleString()} <span className="text-xs font-normal text-emerald-600">avail</span>
+            </div>
           </div>
-        </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
-          <div className="text-[10px] text-emerald-700/80 uppercase font-semibold">Available Stock</div>
-          <div className="text-lg font-bold font-mono text-emerald-700 mt-1">
-            {totalAvailable.toLocaleString()} <span className="text-xs font-normal text-emerald-600">units</span>
+          <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-slate-500 uppercase font-semibold">Excess Valuation</div>
+            <div className="text-lg font-bold font-mono text-slate-900 mt-1">
+              ₹{isExcessLoading ? '...' : (excessData?.total_excess_valuation_inr ?? 0).toLocaleString()}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-purple-50/60 border border-purple-200/80 shadow-mac-sm col-span-2 sm:col-span-4 lg:col-span-1 flex flex-col justify-between">
+            <div className="text-[10px] text-purple-800 uppercase font-bold flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-purple-600" />
+              <span>S0 Model Formula</span>
+            </div>
+            <div className="text-[11px] font-mono text-purple-900 mt-1 font-semibold">
+              QOH &gt; ⌈2.5 × Reorder⌉
+            </div>
+            <div className="text-[10px] text-purple-600 mt-0.5">
+              Read-Only Derived Invariant
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">Tracked Allocations</div>
+            <div className="text-lg font-bold font-mono text-slate-900 mt-1">
+              {filteredInventory.length} <span className="text-xs font-normal text-slate-500">items</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">Quantity on Hand</div>
+            <div className="text-lg font-bold font-mono text-slate-900 mt-1">
+              {totalQOH.toLocaleString()} <span className="text-xs font-normal text-slate-500">units</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-amber-700/80 uppercase font-semibold">Reserved Stock</div>
+            <div className="text-lg font-bold font-mono text-amber-700 mt-1">
+              {totalReserved.toLocaleString()} <span className="text-xs font-normal text-amber-600">units</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm">
+            <div className="text-[10px] text-emerald-700/80 uppercase font-semibold">Available Stock</div>
+            <div className="text-lg font-bold font-mono text-emerald-700 mt-1">
+              {totalAvailable.toLocaleString()} <span className="text-xs font-normal text-emerald-600">units</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Search & Filter Bar */}
       <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm flex flex-col md:flex-row items-center justify-between gap-3">
@@ -310,7 +464,7 @@ export const InventoryView: React.FC = () => {
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Search by SKU, product name, brand..."
+              placeholder={activeTab === 'excess' ? 'Search excess items by SKU, name, brand...' : 'Search by SKU, product name, brand...'}
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
             />
           </div>
@@ -363,6 +517,24 @@ export const InventoryView: React.FC = () => {
               <option value="normal">In Stock / Normal</option>
               <option value="low">Low Stock (≤ Reorder)</option>
               <option value="out">Out of Stock (= 0)</option>
+              <option value="excess">Excess Stock (&gt; 2.5× Reorder)</option>
+            </select>
+          )}
+
+          {/* Sort selector for Excess Tab */}
+          {activeTab === 'excess' && (
+            <select
+              value={excessSortBy}
+              onChange={(e) => {
+                setExcessSortBy(e.target.value);
+              }}
+              className="px-2.5 py-1.5 bg-purple-50 border border-purple-200 rounded-xl text-purple-900 outline-none text-xs font-medium cursor-pointer"
+            >
+              <option value="excess_quantity">Sort: Excess Quantity (Desc)</option>
+              <option value="transferable_excess">Sort: Transferable Units</option>
+              <option value="excess_value_inr">Sort: Excess Valuation (₹)</option>
+              <option value="quantity_on_hand">Sort: On Hand Stock</option>
+              <option value="sku">Sort: SKU Code</option>
             </select>
           )}
         </div>
@@ -370,7 +542,9 @@ export const InventoryView: React.FC = () => {
         <div className="text-xs text-slate-400 self-end md:self-center font-mono">
           {activeTab === 'detailed'
             ? `Showing ${paginatedInventory.length} of ${filteredInventory.length} items`
-            : `Showing ${filteredMatrix.length} matrix rows`}
+            : activeTab === 'matrix'
+            ? `Showing ${filteredMatrix.length} matrix rows`
+            : `Showing ${paginatedExcessItems.length} of ${excessItems.length} excess items`}
         </div>
       </div>
 
@@ -453,42 +627,91 @@ export const InventoryView: React.FC = () => {
                         </td>
 
                         <td className="py-3 px-3 text-center">
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                              isOut
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : isLow
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            }`}
-                          >
-                            {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
-                          </span>
+                          {(() => {
+                            const thresh = Math.ceil(reorder * 2.5);
+                            const isExcess = qoh > thresh;
+                            if (isOut) {
+                              return (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                                  Out of Stock
+                                </span>
+                              );
+                            }
+                            if (isLow) {
+                              return (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                  Low Stock
+                                </span>
+                              );
+                            }
+                            if (isExcess) {
+                              return (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 cursor-help"
+                                  title={`Excess Stock (S0): +${qoh - thresh} units over threshold (${thresh})`}
+                                >
+                                  <Layers className="w-2.5 h-2.5 text-purple-600" />
+                                  <span>Excess (+{qoh - thresh})</span>
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                In Stock
+                              </span>
+                            );
+                          })()}
                         </td>
 
                         <td className="py-3 px-4 text-right">
                           {(() => {
                             const adjustPerm = canAdjustStock(currentUser, item.locationId);
+                            const delPerm = canDeleteInventoryRecord(currentUser, item.locationId);
+                            const isZeroStock = item.quantity === 0 && item.reserved === 0;
+
                             return (
-                              <button
-                                onClick={() => {
-                                  if (adjustPerm.allowed) {
-                                    openAdjustmentModal(item.sku || '', item.locationId);
-                                  } else {
-                                    showToast(adjustPerm.reason || 'Unauthorized');
-                                  }
-                                }}
-                                disabled={!adjustPerm.allowed}
-                                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 ml-auto ${
-                                  adjustPerm.allowed
-                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer'
-                                    : 'bg-slate-50 text-slate-300 border border-slate-100 cursor-not-allowed opacity-45'
-                                }`}
-                                title={adjustPerm.allowed ? 'Adjust stock for this SKU at facility' : adjustPerm.reason}
-                              >
-                                <RefreshCw className={`w-3 h-3 ${adjustPerm.allowed ? 'text-slate-500' : 'text-slate-300'}`} />
-                                <span>Adjust</span>
-                              </button>
+                              <div className="flex items-center justify-end gap-1.5">
+                                {isZeroStock && delPerm.allowed && (
+                                  <button
+                                    onClick={async () => {
+                                      if (
+                                        window.confirm(
+                                          `FR-04 Record Maintenance:\nAre you sure you want to delete zero-stock inventory record for SKU ${item.sku} at ${item.locationName || item.locationId}?\nThis action will be recorded in the immutable audit ledger.`
+                                        )
+                                      ) {
+                                        await deleteInventoryRecord(
+                                          item.sku || '',
+                                          item.locationId,
+                                          'Zero-stock inventory record retired per FR-04'
+                                        );
+                                      }
+                                    }}
+                                    className="p-1 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+                                    title="FR-04: Safe deletion of zero-stock record"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => {
+                                    if (adjustPerm.allowed) {
+                                      openAdjustmentModal(item.sku || '', item.locationId);
+                                    } else {
+                                      showToast(adjustPerm.reason || 'Unauthorized');
+                                    }
+                                  }}
+                                  disabled={!adjustPerm.allowed}
+                                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 ${
+                                    adjustPerm.allowed
+                                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer'
+                                      : 'bg-slate-50 text-slate-300 border border-slate-100 cursor-not-allowed opacity-45'
+                                  }`}
+                                  title={adjustPerm.allowed ? 'Adjust stock for this SKU at facility' : adjustPerm.reason}
+                                >
+                                  <RefreshCw className={`w-3 h-3 ${adjustPerm.allowed ? 'text-slate-500' : 'text-slate-300'}`} />
+                                  <span>Adjust</span>
+                                </button>
+                              </div>
                             );
                           })()}
                         </td>
@@ -525,7 +748,7 @@ export const InventoryView: React.FC = () => {
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'matrix' ? (
         /* Matrix View Tab */
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm overflow-hidden">
           {isLoading ? (
@@ -656,6 +879,143 @@ export const InventoryView: React.FC = () => {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Excess Stock Optimization Tab (E6 / S0 Requirement) */
+        <div className="rounded-2xl bg-white border border-slate-200/80 shadow-mac-sm overflow-hidden">
+          {isExcessLoading ? (
+            <div className="p-12 space-y-4">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="animate-pulse flex gap-4">
+                  <div className="h-4 bg-purple-100/50 rounded w-1/4"></div>
+                  <div className="h-4 bg-slate-100 rounded flex-1"></div>
+                  <div className="h-4 bg-slate-100 rounded flex-1"></div>
+                </div>
+              ))}
+            </div>
+          ) : excessItems.length === 0 ? (
+            <div className="p-16 text-center">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3 border border-emerald-200">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h3 className="text-sm font-bold text-slate-800">No Excess Inventory Detected</h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                All inventory quantities are safely below the excess threshold (⌈2.5 × reorder level⌉) for the selected facility and category filter.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                  <tr>
+                    <th className="py-3 px-4 min-w-[200px]">Product / SKU</th>
+                    <th className="py-3 px-3">Facility</th>
+                    <th className="py-3 px-3 text-right">On Hand</th>
+                    <th className="py-3 px-3 text-right">Reserved</th>
+                    <th className="py-3 px-3 text-right">Available</th>
+                    <th className="py-3 px-3 text-center">Reorder</th>
+                    <th className="py-3 px-3 text-center">Threshold (2.5×)</th>
+                    <th className="py-3 px-3 text-right text-purple-700 bg-purple-50/40">Excess Qty</th>
+                    <th className="py-3 px-3 text-right text-emerald-700 bg-emerald-50/40">Transferable</th>
+                    <th className="py-3 px-3 text-right">MSRP</th>
+                    <th className="py-3 px-3 text-right">Excess Value</th>
+                    <th className="py-3 px-3 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedExcessItems.map((item) => (
+                    <tr key={`${item.sku}-${item.location_id}`} className="hover:bg-purple-50/20 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 truncate max-w-[200px]" title={item.product_name}>
+                          {item.product_name}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          {item.sku} • {item.size} • {item.colour}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-800">
+                          {item.location_name ? item.location_name.split('(')[0] : item.location_id}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                          [{item.location_id}] {item.city}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
+                        {item.quantity_on_hand}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-semibold text-amber-700">
+                        {item.reserved_quantity}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 bg-emerald-50/20">
+                        {item.available_quantity}
+                      </td>
+
+                      <td className="py-3 px-3 text-center font-mono text-slate-500">
+                        {item.reorder_level}
+                      </td>
+
+                      <td className="py-3 px-3 text-center font-mono font-semibold text-purple-800">
+                        {item.excess_threshold}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-bold text-purple-700 bg-purple-50/40">
+                        +{item.excess_quantity}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 bg-emerald-50/40">
+                        {item.transferable_excess}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono text-slate-600">
+                        ₹{item.price_inr.toLocaleString()}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
+                        ₹{item.excess_value_inr.toLocaleString()}
+                      </td>
+
+                      <td className="py-3 px-3 text-center">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200 shadow-xs">
+                          <Layers className="w-2.5 h-2.5 text-purple-600" />
+                          <span>EXCESS</span>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Excess Stock Pagination bar */}
+          {excessTotalPages > 1 && (
+            <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+              <div>
+                Page <span className="font-bold">{excessPage}</span> of <span className="font-bold">{excessTotalPages}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  disabled={excessPage <= 1}
+                  onClick={() => setExcessPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 border border-slate-200 rounded-lg bg-white disabled:opacity-40 hover:bg-slate-50 font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" /> Previous
+                </button>
+                <button
+                  disabled={excessPage >= excessTotalPages}
+                  onClick={() => setExcessPage((p) => Math.min(excessTotalPages, p + 1))}
+                  className="px-2.5 py-1 border border-slate-200 rounded-lg bg-white disabled:opacity-40 hover:bg-slate-50 font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>

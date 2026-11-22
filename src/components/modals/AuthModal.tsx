@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useInventory } from '../../context/InventoryContext';
 import { api } from '../../services/api';
 import {
@@ -90,11 +91,43 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-      <div className="w-full max-w-md bg-white/95 rounded-2xl shadow-2xl border border-black/10 overflow-hidden flex flex-col">
+  // Body scroll lock
+  useEffect(() => {
+    if (!isAuthModalOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [isAuthModalOpen]);
+
+  // Escape key handler
+  useEffect(() => {
+    if (!isAuthModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsAuthModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAuthModalOpen, setIsAuthModalOpen]);
+
+  if (!isAuthModalOpen) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/50 backdrop-blur-sm overflow-y-auto animate-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setIsAuthModalOpen(false);
+      }}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md max-h-[90dvh] bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-black/10 overflow-hidden flex flex-col my-auto text-left animate-modal-pop"
+      >
         {/* Modal Titlebar */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] bg-slate-50/80">
+        <div className="flex-shrink-0 flex items-center justify-between px-5 py-4 border-b border-black/[0.06] bg-slate-50/80">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-sm">
               <Shield className="w-4 h-4" />
@@ -117,7 +150,7 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 flex flex-col gap-4">
+        <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
           {isAuthenticated && currentUser ? (
             /* Authenticated Session Management */
             <div className="space-y-4">
@@ -315,7 +348,8 @@ export const AuthModal: React.FC = () => {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

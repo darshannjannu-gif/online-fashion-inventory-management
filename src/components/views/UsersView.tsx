@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useInventory } from '../../context/InventoryContext';
+import { Modal } from '../modals/Modal';
 import { api } from '../../services/api';
 import { AuthUser } from '../../types/inventory';
 import { canManageUsers } from '../../utils/permissions';
@@ -604,247 +605,231 @@ export const UsersView: React.FC = () => {
       )}
 
       {/* Create User Modal */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-black/10 overflow-hidden text-left">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-indigo-600" />
-                <h3 className="font-semibold text-sm text-slate-900">Provision New User Account</h3>
-              </div>
-              <button
-                onClick={() => setIsCreateModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-black/5 rounded-lg transition-colors"
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        title="Provision New User Account"
+        icon={<UserPlus className="w-4 h-4 text-indigo-600" />}
+        maxWidth="max-w-md"
+        formProps={{ onSubmit: handleCreateUser }}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(false)}
+              disabled={isCreating}
+              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isCreating}
+              className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {isCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+              <span>{isCreating ? 'Provisioning...' : 'Create Account'}</span>
+            </button>
+          </>
+        }
+      >
+        {createError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{createError}</span>
+          </div>
+        )}
+
+        <div className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Username <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={createUsername}
+              onChange={(e) => setCreateUsername(e.target.value)}
+              placeholder="e.g. hubli_store_mgr"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Initial Password (min 8 chars) <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="password"
+              required
+              value={createPassword}
+              onChange={(e) => setCreatePassword(e.target.value)}
+              placeholder="Enter secure initial password"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                System Role <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={createRole}
+                onChange={(e) => {
+                  setCreateRole(e.target.value);
+                  if (e.target.value === 'Admin') setCreateFacility('all');
+                  else if (e.target.value === 'Warehouse Manager') setCreateFacility('WH01');
+                }}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none font-medium"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <option value="Admin">Admin</option>
+                <option value="Warehouse Manager">Warehouse Manager</option>
+                <option value="Store Manager">Store Manager</option>
+                <option value="Store Staff">Store Staff</option>
+              </select>
             </div>
 
-            {createError && (
-              <div className="mx-5 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{createError}</span>
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Facility Scope <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={createFacility}
+                onChange={(e) => setCreateFacility(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none font-medium"
+              >
+                <option value="all">Global (All)</option>
+                <option value="WH01">WH01 (Central Warehouse)</option>
+                <option value="ST01">ST01 (Hubli Mall Store)</option>
+                <option value="ST02">ST02 (Dharwad High St)</option>
+                <option value="ST03">ST03 (Belagavi Outlet)</option>
+              </select>
+            </div>
+          </div>
 
-            <form onSubmit={handleCreateUser} className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Username <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={createUsername}
-                  onChange={(e) => setCreateUsername(e.target.value)}
-                  placeholder="e.g. hubli_store_mgr"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all font-mono"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Full Display Name</label>
+            <input
+              type="text"
+              value={createFullName}
+              onChange={(e) => setCreateFullName(e.target.value)}
+              placeholder="e.g. Ramesh Kumar"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
+            />
+          </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Initial Password (min 8 chars) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={createPassword}
-                  onChange={(e) => setCreatePassword(e.target.value)}
-                  placeholder="Enter secure initial password"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+            <input
+              type="email"
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="ramesh@atelier.ims"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
+            />
+          </div>
+        </div>
+      </Modal>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    System Role <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={createRole}
-                    onChange={(e) => {
-                      setCreateRole(e.target.value);
-                      if (e.target.value === 'Admin') setCreateFacility('all');
-                      else if (e.target.value === 'Warehouse Manager') setCreateFacility('WH01');
-                    }}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none font-medium"
-                  >
-                    <option value="Admin">Admin</option>
-                    <option value="Warehouse Manager">Warehouse Manager</option>
-                    <option value="Store Manager">Store Manager</option>
-                    <option value="Store Staff">Store Staff</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Facility Scope <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={createFacility}
-                    onChange={(e) => setCreateFacility(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none font-medium"
-                  >
-                    <option value="all">Global (All)</option>
-                    <option value="WH01">WH01 (Central Warehouse)</option>
-                    <option value="ST01">ST01 (Hubli Mall Store)</option>
-                    <option value="ST02">ST02 (Dharwad High St)</option>
-                    <option value="ST03">ST03 (Belagavi Outlet)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Display Name</label>
-                <input
-                  type="text"
-                  value={createFullName}
-                  onChange={(e) => setCreateFullName(e.target.value)}
-                  placeholder="e.g. Ramesh Kumar"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-                <input
-                  type="email"
-                  value={createEmail}
-                  onChange={(e) => setCreateEmail(e.target.value)}
-                  placeholder="ramesh@atelier.ims"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
+      {/* Reset Password Modal */}
+      {resetTargetUser && (
+        <Modal
+          isOpen={isResetModalOpen}
+          onClose={() => setIsResetModalOpen(false)}
+          title={`Reset Password for @${resetTargetUser.username}`}
+          icon={<KeyRound className="w-4 h-4 text-indigo-600" />}
+          maxWidth="max-w-md"
+          formProps={!tempPassAlert ? { onSubmit: handleResetPassword } : undefined}
+          footer={
+            tempPassAlert ? (
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(false)}
+                className="w-full py-2 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            ) : (
+              <>
                 <button
                   type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  disabled={isCreating}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                  onClick={() => setIsResetModalOpen(false)}
+                  disabled={isResetting}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
-                  className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  disabled={isResetting}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  {isCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
-                  <span>{isCreating ? 'Provisioning...' : 'Create Account'}</span>
+                  {isResetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                  <span>{isResetting ? 'Resetting...' : 'Reset Password'}</span>
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Reset Password Modal */}
-      {isResetModalOpen && resetTargetUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-black/10 overflow-hidden text-left">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-indigo-600" />
-                <h3 className="font-semibold text-sm text-slate-900">
-                  Reset Password for @{resetTargetUser.username}
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsResetModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-black/5 rounded-lg transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              </>
+            )
+          }
+        >
+          {resetError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{resetError}</span>
             </div>
+          )}
 
-            {resetError && (
-              <div className="mx-5 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{resetError}</span>
+          {tempPassAlert ? (
+            <div className="space-y-3">
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>Password Successfully Reset!</span>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Secure temporary password for <strong>@{resetTargetUser.username}</strong>:
+                </p>
+                <p className="font-mono bg-white p-2 rounded-xl border border-emerald-300 font-bold select-all text-center text-sm text-slate-900">
+                  {tempPassAlert}
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Advise user to change this temporary password immediately upon next login.
+                </p>
               </div>
-            )}
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              <div className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  id="autoGen"
+                  checked={autoGenPass}
+                  onChange={(e) => setAutoGenPass(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 cursor-pointer"
+                />
+                <label htmlFor="autoGen" className="cursor-pointer font-medium">
+                  Generate high-entropy random password (Recommended)
+                </label>
+              </div>
 
-            {tempPassAlert ? (
-              <div className="p-5 space-y-3">
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 space-y-2">
-                  <div className="flex items-center gap-1.5 font-bold text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Password Successfully Reset!</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    Secure temporary password for <strong>@{resetTargetUser.username}</strong>:
-                  </p>
-                  <p className="font-mono bg-white p-2 rounded-xl border border-emerald-300 font-bold select-all text-center text-sm text-slate-900">
-                    {tempPassAlert}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    Advise user to change this temporary password immediately upon next login.
-                  </p>
-                </div>
-                <div className="pt-2 flex justify-end">
-                  <button
-                    onClick={() => setIsResetModalOpen(false)}
-                    className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-xl"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleResetPassword} className="p-5 space-y-3.5">
-                <div className="flex items-center gap-2 text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    id="autoGen"
-                    checked={autoGenPass}
-                    onChange={(e) => setAutoGenPass(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 cursor-pointer"
-                  />
-                  <label htmlFor="autoGen" className="cursor-pointer font-medium">
-                    Generate high-entropy random password (Recommended)
+              {!autoGenPass && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Custom New Password (min 8 chars)
                   </label>
+                  <input
+                    type="password"
+                    required
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="Enter new password"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
+                  />
                 </div>
-
-                {!autoGenPass && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Custom New Password (min 8 chars)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={newPasswordInput}
-                      onChange={(e) => setNewPasswordInput(e.target.value)}
-                      placeholder="Enter new password"
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-500 transition-all"
-                    />
-                  </div>
-                )}
-
-                <div className="pt-2 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsResetModalOpen(false)}
-                    disabled={isResetting}
-                    className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isResetting}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {isResetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                    <span>{isResetting ? 'Resetting...' : 'Reset Password'}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
+              )}
+            </div>
+          )}
+        </Modal>
       )}
     </div>
   );

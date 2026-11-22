@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useInventory } from '../../context/InventoryContext';
+import { Modal } from './Modal';
 import type { ProductSKU } from '../../types/inventory';
-import { X, Sparkles, Plus } from 'lucide-react';
+import { Sparkles, Plus } from 'lucide-react';
 
 interface AddProductModalProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({ isOpen, onClos
 
   const availableSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '30/32', '32/32', '34/32', 'One Size'];
   const [selectedSizes, setSelectedSizes] = useState<string[]>(['S', 'M', 'L']);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -37,54 +39,71 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({ isOpen, onClos
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim()) return;
+    if (!formData.name.trim() || isSubmitting) return;
 
-    addProduct({
-      sku: formData.sku.toUpperCase(),
-      name: formData.name,
-      category: formData.category,
-      season: formData.season,
-      gender: formData.gender,
-      colorName: formData.colorName,
-      colorHex: formData.colorHex,
-      sizes: selectedSizes.length > 0 ? selectedSizes : ['Standard'],
-      costPrice: Number(formData.costPrice),
-      retailPrice: Number(formData.retailPrice),
-      minSafetyStock: Number(formData.minSafetyStock),
-      barcode: formData.barcode,
-      supplier: formData.supplier
-    });
+    try {
+      setIsSubmitting(true);
+      const res = await addProduct({
+        sku: formData.sku.toUpperCase(),
+        name: formData.name,
+        category: formData.category,
+        season: formData.season,
+        gender: formData.gender,
+        colorName: formData.colorName,
+        colorHex: formData.colorHex,
+        sizes: selectedSizes.length > 0 ? selectedSizes : ['Standard'],
+        costPrice: Number(formData.costPrice),
+        retailPrice: Number(formData.retailPrice),
+        minSafetyStock: Number(formData.minSafetyStock),
+        barcode: formData.barcode,
+        supplier: formData.supplier
+      });
 
-    onClose();
+      if (res?.success) {
+        onClose();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-      <div className="w-full max-w-xl bg-white rounded-3xl shadow-mac-pop border border-slate-200/80 overflow-hidden text-left">
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              <span>Register New Fashion SKU</span>
-            </h3>
-            <p className="text-xs text-slate-500">
-              Add garment or accessory to catalog and allocate initial warehouse stock.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+  const footerActions = (
+    <>
+      <button
+        type="button"
+        onClick={onClose}
+        className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+      >
+        Cancel
+      </button>
+      <button
+        type="submit"
+        disabled={isSubmitting}
+        className={`px-5 py-2 text-xs font-semibold text-white rounded-xl transition-colors shadow-sm flex items-center gap-1.5 ${
+          isSubmitting ? 'bg-slate-500 cursor-not-allowed' : 'bg-slate-900 hover:bg-black cursor-pointer'
+        }`}
+      >
+        <Plus className="w-3.5 h-3.5" />
+        <span>{isSubmitting ? 'Registering...' : 'Create Product & Stock'}</span>
+      </button>
+    </>
+  );
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-          <div className="grid grid-cols-2 gap-4">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Register New Fashion SKU"
+      subtitle="Add garment or accessory to catalog and allocate initial warehouse stock."
+      icon={<Sparkles className="w-4 h-4 text-indigo-600" />}
+      maxWidth="max-w-xl"
+      formProps={{ onSubmit: handleSubmit }}
+      footer={footerActions}
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 SKU Identifier *
@@ -282,26 +301,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({ isOpen, onClos
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none"
             />
           </div>
-
-          {/* Footer Actions */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-black rounded-xl transition-colors shadow-sm flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Product & Stock</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+    </Modal>
   );
 };

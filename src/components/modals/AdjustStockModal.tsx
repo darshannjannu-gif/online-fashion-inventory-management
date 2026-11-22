@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useInventory } from '../../context/InventoryContext';
-import { X, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Modal } from './Modal';
+import { RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
 interface AdjustStockModalProps {
   isOpen: boolean;
@@ -101,41 +102,63 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-mac-fade">
-      <div className="w-full max-w-lg bg-white rounded-3xl shadow-mac-pop border border-slate-200/80 overflow-hidden text-left">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 text-slate-900" />
-              <span>Controlled Stock Adjustment (E1)</span>
-            </h3>
-            <p className="text-xs text-slate-500">
-              Atomic MongoDB adjustment with audit logging and reserved quantity protection.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Server Error Alert */}
-        {serverError && (
-          <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-            <div>
-              <strong className="font-semibold">Backend Validation Rejected:</strong>
-              <div className="mt-0.5">{serverError}</div>
-            </div>
-          </div>
+  const footerActions = (
+    <>
+      <button
+        type="button"
+        disabled={isSubmitting}
+        onClick={onClose}
+        className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+      >
+        Cancel
+      </button>
+      <button
+        type="submit"
+        disabled={hasValidationError || isSubmitting}
+        className={`px-5 py-2 text-xs font-semibold rounded-xl transition-all shadow-sm flex items-center gap-1.5 ${
+          hasValidationError || isSubmitting
+            ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            : 'bg-slate-900 hover:bg-black text-white cursor-pointer'
+        }`}
+      >
+        {isSubmitting ? (
+          <>
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            <span>Recording in Atlas...</span>
+          </>
+        ) : (
+          <>
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Apply Atomic Adjustment</span>
+          </>
         )}
+      </button>
+    </>
+  );
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Controlled Stock Adjustment (E1)"
+      subtitle="Atomic MongoDB adjustment with audit logging and reserved quantity protection."
+      icon={<RefreshCw className="w-4 h-4 text-slate-900" />}
+      maxWidth="max-w-lg"
+      formProps={{ onSubmit: handleSubmit }}
+      footer={footerActions}
+    >
+      {/* Server Error Alert */}
+      {serverError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-semibold">Backend Validation Rejected:</strong>
+            <div className="mt-0.5">{serverError}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* SKU Selector */}
             <div>
@@ -327,42 +350,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
               <option value="Inventory Auditor">Inventory Auditor</option>
             </select>
           </div>
-
-          {/* Modal Action Buttons */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={hasValidationError || isSubmitting}
-              className={`px-5 py-2 text-xs font-semibold rounded-xl transition-all shadow-sm flex items-center gap-1.5 ${
-                hasValidationError || isSubmitting
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  : 'bg-slate-900 hover:bg-black text-white cursor-pointer'
-              }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Recording in Atlas...</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Apply Atomic Adjustment</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+    </Modal>
   );
 };
 

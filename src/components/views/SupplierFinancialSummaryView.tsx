@@ -23,6 +23,7 @@ import {
   TrendingUp,
   Percent
 } from 'lucide-react';
+import { Modal } from '../modals/Modal';
 
 export const SupplierFinancialSummaryView: React.FC = () => {
   const { currentUser, showToast } = useInventory();
@@ -479,36 +480,37 @@ export const SupplierFinancialSummaryView: React.FC = () => {
       </div>
 
       {/* Supplier Purchase History & Ledger Modal */}
-      {isHistoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/40 backdrop-blur-sm animate-mac-fade">
-          <div className="bg-white rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl border border-black/10 overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-5 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/70">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold border border-emerald-200">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-                      {selectedSupplierName}
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-slate-200 text-slate-700">
-                      {selectedSupplierId}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    Comprehensive procurement history: Purchase Orders, Receipts, Invoices, and Payments.
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsHistoryModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-200/70 hover:bg-slate-300 text-slate-600 flex items-center justify-center transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        isOpen={isHistoryModalOpen}
+        onClose={() => setIsHistoryModalOpen(false)}
+        maxWidth="max-w-5xl"
+        icon={
+          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold border border-emerald-200 inline-flex">
+            <Building2 className="w-4 h-4" />
+          </div>
+        }
+        title={
+          <div className="flex items-center gap-2">
+            <span className="text-base font-bold text-slate-900 tracking-tight">
+              {selectedSupplierName}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-slate-200 text-slate-700">
+              {selectedSupplierId}
+            </span>
+          </div>
+        }
+        subtitle="Comprehensive procurement history: Purchase Orders, Receipts, Invoices, and Payments."
+        footer={
+          <button
+            type="button"
+            onClick={() => setIsHistoryModalOpen(false)}
+            className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-300 transition cursor-pointer"
+          >
+            Close History
+          </button>
+        }
+      >
+        <div className="space-y-4">
 
             {/* Modal Financial Summary Ribbon */}
             {supplierFinancials && (
@@ -550,7 +552,7 @@ export const SupplierFinancialSummaryView: React.FC = () => {
             )}
 
             {/* Modal Body: Purchase Orders & Trail */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="space-y-4">
               {isLoadingHistory ? (
                 <div className="py-20 text-center text-slate-400">
                   <Loader2 className="w-8 h-8 animate-spin mx-auto text-emerald-600 mb-3" />
@@ -761,19 +763,8 @@ export const SupplierFinancialSummaryView: React.FC = () => {
                 })
               )}
             </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-black/[0.06] bg-slate-50/70 flex justify-end">
-              <button
-                onClick={() => setIsHistoryModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-300 transition"
-              >
-                Close History
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        </Modal>
     </div>
   );
 };

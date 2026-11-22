@@ -33,6 +33,7 @@ import {
   Receipt,
   ArrowRight
 } from 'lucide-react';
+import { Modal } from '../modals/Modal';
 
 export const SupplierInvoicesView: React.FC = () => {
   const { currentUser, showToast, locations, setActivePage } = useInventory();
@@ -718,35 +719,43 @@ export const SupplierInvoicesView: React.FC = () => {
       </div>
 
       {/* MODAL: Invoice Inspection Detail */}
-      {isDetailModalOpen && selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl border border-black/[0.08] shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-scale-up">
-            {/* Header */}
-            <div className="p-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-violet-100 text-violet-700">
-                  <FileText className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    Invoice Details
-                    <span className="font-mono text-violet-600">{selectedInvoice.invoice_id}</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Supplier Bill #: <span className="font-mono font-medium text-slate-700">{selectedInvoice.supplier_invoice_number}</span>
-                  </p>
-                </div>
+      {selectedInvoice && (
+        <Modal
+          isOpen={isDetailModalOpen}
+          onClose={() => setIsDetailModalOpen(false)}
+          maxWidth="max-w-4xl"
+          icon={
+            <span className="p-1.5 rounded-lg bg-violet-100 text-violet-700 inline-flex">
+              <FileText className="w-4 h-4" />
+            </span>
+          }
+          title={
+            <span className="flex items-center gap-2">
+              Invoice Details
+              <span className="font-mono text-violet-600">{selectedInvoice.invoice_id}</span>
+            </span>
+          }
+          subtitle={
+            <span>
+              Supplier Bill #: <span className="font-mono font-medium text-slate-700">{selectedInvoice.supplier_invoice_number}</span>
+            </span>
+          }
+          footer={
+            <div className="flex justify-between items-center w-full">
+              <div className="text-xs text-slate-500">
+                Created by <span className="font-medium text-slate-700">{selectedInvoice.created_by_name}</span> on {new Date(selectedInvoice.created_at).toLocaleDateString()}
               </div>
               <button
+                type="button"
                 onClick={() => setIsDetailModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all"
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
-
-            {/* Content */}
-            <div className="p-6 overflow-y-auto space-y-6">
+          }
+        >
+          <div className="space-y-6">
               {/* Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200/60 text-xs">
                 <div>
@@ -894,49 +903,63 @@ export const SupplierInvoicesView: React.FC = () => {
                 )}
               </div>
             </div>
-
-            {/* Footer */}
-            <div className="p-3 border-t border-black/[0.06] bg-slate-50 flex justify-between items-center">
-              <div className="text-xs text-slate-500">
-                Created by <span className="font-medium text-slate-700">{selectedInvoice.created_by_name}</span> on {new Date(selectedInvoice.created_at).toLocaleDateString()}
-              </div>
-              <button
-                onClick={() => setIsDetailModalOpen(false)}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODAL: Create Supplier Invoice */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl border border-black/[0.08] shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-scale-up">
-            <div className="p-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-violet-600 text-white shadow-sm">
-                  <FileText className="w-4 h-4" />
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        maxWidth="max-w-4xl"
+        icon={
+          <span className="p-1.5 rounded-lg bg-violet-600 text-white shadow-sm inline-flex">
+            <FileText className="w-4 h-4" />
+          </span>
+        }
+        title="Create Supplier Invoice"
+        subtitle="Record supplier bill against physical goods received under an approved Purchase Order."
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <div className="text-xs text-slate-500">
+              {selectedCandidate && (
+                <span>
+                  Net Payable Amount:{' '}
+                  <strong className="text-violet-700">₹{createCalculatedTotals.total.toFixed(2)}</strong>
                 </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Create Supplier Invoice</h3>
-                  <p className="text-xs text-slate-500">
-                    Record supplier bill against physical goods received under an approved Purchase Order.
-                  </p>
-                </div>
-              </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setIsCreateModalOpen(false)}
                 disabled={isSubmittingCreate}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all disabled:opacity-50"
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all disabled:opacity-50 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmitCreateInvoice}
+                disabled={isSubmittingCreate || !selectedCandidate}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmittingCreate ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Creating Invoice...
+                  </>
+                ) : (
+                  <>
+                    <FileText className="w-4 h-4" />
+                    Save & Issue Invoice
+                  </>
+                )}
               </button>
             </div>
-
-            <div className="p-6 overflow-y-auto space-y-5">
+          </div>
+        }
+      >
+        <div className="space-y-5">
               {createError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
@@ -1152,175 +1175,32 @@ export const SupplierInvoicesView: React.FC = () => {
                 </>
               )}
             </div>
-
-            <div className="p-4 border-t border-black/[0.06] bg-slate-50 flex items-center justify-between">
-              <div className="text-xs text-slate-500">
-                {selectedCandidate && (
-                  <span>
-                    Net Payable Amount:{' '}
-                    <strong className="text-violet-700">₹{createCalculatedTotals.total.toFixed(2)}</strong>
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  disabled={isSubmittingCreate}
-                  className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSubmitCreateInvoice}
-                  disabled={isSubmittingCreate || !selectedCandidate}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-all shadow-sm disabled:opacity-50"
-                >
-                  {isSubmittingCreate ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Creating Invoice...
-                    </>
-                  ) : (
-                    <>
-                      <FileText className="w-4 h-4" />
-                      Save & Issue Invoice
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+        </Modal>
 
       {/* MODAL: Quick Record Payment */}
-      {isPaymentModalOpen && paymentTargetInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl border border-black/[0.08] shadow-2xl max-w-lg w-full flex flex-col overflow-hidden animate-scale-up">
-            <div className="p-4 border-b border-black/[0.06] flex items-center justify-between bg-slate-50/80">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-sm">
-                  <CreditCard className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Record Supplier Payment</h3>
-                  <p className="text-xs text-slate-500">
-                    Settle invoice <span className="font-mono font-semibold">{paymentTargetInvoice.invoice_id}</span> ({paymentTargetInvoice.supplier_name})
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsPaymentModalOpen(false)}
-                disabled={isSubmittingPayment}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              {paymentError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
-                  <span>{paymentError}</span>
-                </div>
-              )}
-
-              {/* Invoice balance info */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 text-xs flex justify-between items-center">
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Total Invoiced</span>
-                  <span className="font-semibold text-slate-800">₹{paymentTargetInvoice.total_amount?.toFixed(2)}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Already Paid</span>
-                  <span className="font-semibold text-emerald-700">₹{paymentTargetInvoice.paid_amount?.toFixed(2)}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Remaining Due</span>
-                  <span className="font-bold text-amber-700">₹{paymentTargetInvoice.outstanding_amount?.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Amount (₹) *</label>
-                <input
-                  type="number"
-                  min={0.01}
-                  step="0.01"
-                  max={paymentTargetInvoice.outstanding_amount}
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(parseFloat(e.target.value) || 0)}
-                  disabled={isSubmittingPayment}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Method *</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                    disabled={isSubmittingPayment}
-                    className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  >
-                    <option value="Bank Transfer">Bank Transfer (NEFT/RTGS)</option>
-                    <option value="UPI">UPI</option>
-                    <option value="Cheque">Cheque</option>
-                    <option value="Cash">Cash</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Date *</label>
-                  <input
-                    type="date"
-                    value={paymentDate}
-                    onChange={(e) => setPaymentDate(e.target.value)}
-                    disabled={isSubmittingPayment}
-                    className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Reference / UTR / Cheque Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g. UTR123456789 or Cheque #987654"
-                  value={paymentRefNumber}
-                  onChange={(e) => setPaymentRefNumber(e.target.value)}
-                  disabled={isSubmittingPayment}
-                  className="w-full p-2 rounded-xl border border-slate-200 font-mono text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Notes (Optional)</label>
-                <textarea
-                  rows={2}
-                  placeholder="Payment remarks..."
-                  value={paymentNotes}
-                  onChange={(e) => setPaymentNotes(e.target.value)}
-                  disabled={isSubmittingPayment}
-                  className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-800">
-                <strong>Accounting Record Notice:</strong> This action records a verified financial settlement in the internal ledger and updates invoice status. It does not trigger external bank API transactions.
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-black/[0.06] bg-slate-50 flex justify-end gap-2">
+      {paymentTargetInvoice && (
+        <Modal
+          isOpen={isPaymentModalOpen}
+          onClose={() => setIsPaymentModalOpen(false)}
+          maxWidth="max-w-lg"
+          icon={
+            <span className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-sm inline-flex">
+              <CreditCard className="w-4 h-4" />
+            </span>
+          }
+          title="Record Supplier Payment"
+          subtitle={
+            <span>
+              Settle invoice <span className="font-mono font-semibold">{paymentTargetInvoice.invoice_id}</span> ({paymentTargetInvoice.supplier_name})
+            </span>
+          }
+          footer={
+            <div className="flex justify-end gap-2 w-full">
               <button
                 type="button"
                 onClick={() => setIsPaymentModalOpen(false)}
                 disabled={isSubmittingPayment}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all disabled:opacity-50"
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-all disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -1328,7 +1208,7 @@ export const SupplierInvoicesView: React.FC = () => {
                 type="button"
                 onClick={handleSubmitPayment}
                 disabled={isSubmittingPayment}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-sm disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 {isSubmittingPayment ? (
                   <>
@@ -1343,8 +1223,103 @@ export const SupplierInvoicesView: React.FC = () => {
                 )}
               </button>
             </div>
+          }
+        >
+          <div className="space-y-4">
+            {paymentError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+                <span>{paymentError}</span>
+              </div>
+            )}
+
+            {/* Invoice balance info */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 text-xs flex justify-between items-center">
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Total Invoiced</span>
+                <span className="font-semibold text-slate-800">₹{paymentTargetInvoice.total_amount?.toFixed(2)}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Already Paid</span>
+                <span className="font-semibold text-emerald-700">₹{paymentTargetInvoice.paid_amount?.toFixed(2)}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Remaining Due</span>
+                <span className="font-bold text-amber-700">₹{paymentTargetInvoice.outstanding_amount?.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Amount (₹) *</label>
+              <input
+                type="number"
+                min={0.01}
+                step="0.01"
+                max={paymentTargetInvoice.outstanding_amount}
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(parseFloat(e.target.value) || 0)}
+                disabled={isSubmittingPayment}
+                className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Method *</label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                  disabled={isSubmittingPayment}
+                  className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                >
+                  <option value="Bank Transfer">Bank Transfer (NEFT/RTGS)</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Date *</label>
+                <input
+                  type="date"
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value)}
+                  disabled={isSubmittingPayment}
+                  className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reference / UTR / Cheque Number</label>
+              <input
+                type="text"
+                placeholder="e.g. UTR123456789 or Cheque #987654"
+                value={paymentRefNumber}
+                onChange={(e) => setPaymentRefNumber(e.target.value)}
+                disabled={isSubmittingPayment}
+                className="w-full p-2 rounded-xl border border-slate-200 font-mono text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Notes (Optional)</label>
+              <textarea
+                rows={2}
+                placeholder="Payment remarks..."
+                value={paymentNotes}
+                onChange={(e) => setPaymentNotes(e.target.value)}
+                disabled={isSubmittingPayment}
+                className="w-full p-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              />
+            </div>
+
+            <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-800">
+              <strong>Accounting Record Notice:</strong> This action records a verified financial settlement in the internal ledger and updates invoice status. It does not trigger external bank API transactions.
+            </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

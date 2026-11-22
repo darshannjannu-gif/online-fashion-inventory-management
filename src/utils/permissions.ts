@@ -42,6 +42,28 @@ export const canAdjustStock = (user: AuthUser | null, targetLocationId?: string)
   };
 };
 
+export const canDeleteInventoryRecord = (user: AuthUser | null, targetLocationId?: string): PermissionResult => {
+  if (!user) {
+    return { allowed: false, reason: 'Sign in required to retire inventory records.' };
+  }
+  if (user.role === 'Admin') {
+    return { allowed: true };
+  }
+  if (user.role === 'Warehouse Manager') {
+    if (!targetLocationId || targetLocationId === 'all' || user.facility_id === 'all' || user.facility_id === targetLocationId) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason: `Warehouse Manager is restricted to facility '${user.facility_id}', cannot retire records at '${targetLocationId}'.`
+    };
+  }
+  return {
+    allowed: false,
+    reason: `Role '${user.role}' is not authorized to delete inventory records (Admin/Warehouse Manager only per FR-04).`
+  };
+};
+
 export const canCreateStockRequest = (user: AuthUser | null, destinationLocationId?: string): PermissionResult => {
   if (!user) {
     return { allowed: false, reason: 'Sign in required to create stock requests.' };
