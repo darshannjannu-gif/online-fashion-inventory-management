@@ -526,7 +526,7 @@ export const ConsistencyAuditModal: React.FC<ConsistencyAuditModalProps> = ({
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 leading-relaxed flex items-start gap-2.5">
             <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-slate-700">Audit Insight:</span> In Team 9's baseline CSV dataset,
+              <span className="font-semibold text-slate-700">Audit Insight:</span> In the baseline CSV dataset,
               1,075 inventory records carry static pre-seeded reserved quantities (1–5 units) without active reservation manifests.
               The Stock Invariant (<code className="font-mono text-slate-800">QOH ≥ Reserved ≥ 0</code>) is maintained at all times.
               Reconciling a record resets reserved stock to match actual active warehouse reservations while logging an immutable audit transaction.

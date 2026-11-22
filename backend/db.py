@@ -16,7 +16,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("fashion_inventory_db")
 
 # Load environment variables from .env file
-load_dotenv()
+_env_path = os.path.join(os.path.dirname(__file__), ".env")
+if os.path.exists(_env_path):
+    load_dotenv(_env_path)
+else:
+    load_dotenv()
 
 # Global MongoDB Client reference
 _client: Optional[MongoClient] = None
@@ -233,6 +237,32 @@ def ensure_return_audit_indexes(db):
         db.supplier_return_audits.create_index([("warehouse_id", 1), ("timestamp", -1)])
     except Exception as e:
         logger.warning("Could not create supplier return audit indexes: %s", e)
+
+
+def ensure_credit_indexes(db):
+    """
+    Ensure indexes on the supplier_credits collection (E5.5 Return Financial Integration):
+    - credit_id: unique
+    - return_id: unique (prevents duplicate credit creation)
+    - supplier_id: 1
+    - invoice_id: 1
+    - purchase_order_id: 1
+    - status: 1
+    - created_at: -1
+    """
+    if db is None:
+        return
+    try:
+        db.supplier_credits.create_index("credit_id", unique=True)
+        db.supplier_credits.create_index("return_id", unique=True)
+        db.supplier_credits.create_index("supplier_id")
+        db.supplier_credits.create_index("invoice_id")
+        db.supplier_credits.create_index("purchase_order_id")
+        db.supplier_credits.create_index("status")
+        db.supplier_credits.create_index([("created_at", -1)])
+    except Exception as e:
+        logger.warning("Could not create supplier credit indexes: %s", e)
+
 
 
 

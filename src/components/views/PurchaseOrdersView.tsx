@@ -33,12 +33,13 @@ import {
   X,
   Check,
   ShieldAlert,
-  Loader2
+  Loader2,
+  PackageCheck
 } from 'lucide-react';
 import { Modal } from '../modals/Modal';
 
 export const PurchaseOrdersView: React.FC = () => {
-  const { currentUser, showToast, locations, products } = useInventory();
+  const { currentUser, showToast, locations, products, setActivePage, setActivePOForReceipt } = useInventory();
 
   // State: Orders list and loading
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
@@ -344,6 +345,15 @@ export const PurchaseOrdersView: React.FC = () => {
     }
   };
 
+  const handleReceiveGoods = (po: PurchaseOrder) => {
+    if (po.status !== 'Approved' && po.status !== 'Partially Received') {
+      showToast(`Cannot receive goods for purchase order with status '${po.status}'. PO must be Approved or Partially Received.`);
+      return;
+    }
+    setActivePOForReceipt(po.purchase_order_id);
+    setActivePage('goods_receipts');
+  };
+
   const handleViewDetails = (po: PurchaseOrder) => {
     setSelectedPO(po);
     setIsDetailModalOpen(true);
@@ -424,6 +434,24 @@ export const PurchaseOrdersView: React.FC = () => {
           <p className="text-xl font-bold text-slate-900 mt-1">₹{metrics.totalValuation.toLocaleString('en-IN')}</p>
         </div>
       </div>
+
+      {/* No Active Supplier Warning Banner */}
+      {activeSuppliers.length === 0 && !isLoading && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>
+              <strong>No active suppliers found:</strong> Purchase orders require an approved active vendor. Please register or activate a supplier first.
+            </span>
+          </div>
+          <button
+            onClick={() => setActivePage('suppliers')}
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold transition cursor-pointer flex-shrink-0"
+          >
+            Go to Suppliers Directory →
+          </button>
+        </div>
+      )}
 
       {/* Controls Bar: Filters & Search */}
       <div className="bg-white/80 backdrop-blur-md border border-black/[0.06] rounded-2xl p-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -584,6 +612,18 @@ export const PurchaseOrdersView: React.FC = () => {
                             Reject
                           </button>
                         </>
+                      )}
+
+                      {/* Approved / Partially Received actions: Receive Goods */}
+                      {managePermission.allowed && (po.status === 'Approved' || po.status === 'Partially Received') && (
+                        <button
+                          onClick={() => handleReceiveGoods(po)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                          title="Receive Inward Goods into Warehouse"
+                        >
+                          <PackageCheck className="w-3.5 h-3.5 text-indigo-600" />
+                          Receive Goods
+                        </button>
                       )}
 
                       {/* Cancel action (Draft, Pending Approval, Approved) */}
@@ -839,6 +879,19 @@ export const PurchaseOrdersView: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center gap-2">
+                {managePermission.allowed && (selectedPO.status === 'Approved' || selectedPO.status === 'Partially Received') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsDetailModalOpen(false);
+                      handleReceiveGoods(selectedPO);
+                    }}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    Receive Goods
+                  </button>
+                )}
                 {managePermission.allowed && selectedPO.status === 'Draft' && (
                   <button
                     type="button"

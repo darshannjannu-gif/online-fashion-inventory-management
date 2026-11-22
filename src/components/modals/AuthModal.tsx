@@ -35,8 +35,6 @@ export const AuthModal: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (!isAuthModalOpen) return null;
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password) {
@@ -134,7 +132,7 @@ export const AuthModal: React.FC = () => {
             </div>
             <div>
               <h3 className="font-semibold text-sm text-slate-900 leading-none">
-                {isAuthenticated ? (activeTab === 'profile' ? 'Active User Session' : 'Update Password') : 'Sign In to AtelierIMS'}
+                {isAuthenticated ? (activeTab === 'profile' ? 'Active User Session' : 'Update Password') : 'Sign In to Didoxx Inventory'}
               </h3>
               <p className="text-[11px] text-slate-500 mt-1">
                 {isAuthenticated ? `${currentUser?.role} • ${currentUser?.facility_id === 'all' ? 'All Facilities' : currentUser?.facility_id}` : 'Verified JWT Authentication'}
@@ -162,9 +160,8 @@ export const AuthModal: React.FC = () => {
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                    activeTab === 'profile' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${activeTab === 'profile' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
                 >
                   Session Profile
                 </button>
@@ -174,9 +171,8 @@ export const AuthModal: React.FC = () => {
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                    activeTab === 'change_password' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${activeTab === 'change_password' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
                 >
                   Change Password
                 </button>

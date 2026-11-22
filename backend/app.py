@@ -19,7 +19,8 @@ from db import (
     ensure_invoice_indexes,
     ensure_payment_indexes,
     ensure_return_indexes,
-    ensure_return_audit_indexes
+    ensure_return_audit_indexes,
+    ensure_credit_indexes
 )
 from auth import (
     require_auth,
@@ -43,7 +44,11 @@ from excess_stock import (
 )
 
 # Load environment configuration
-load_dotenv()
+_env_path = os.path.join(os.path.dirname(__file__), ".env")
+if os.path.exists(_env_path):
+    load_dotenv(_env_path)
+else:
+    load_dotenv()
 
 # Initialize Flask application
 app = Flask(__name__)
@@ -515,11 +520,11 @@ def get_supplier_details(supplier_id):
 
 
 @app.route("/api/suppliers", methods=["POST"])
-@require_auth(allowed_roles=["Admin"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
 def create_supplier():
     """
     Register a new supplier.
-    Authorized for Admin role only.
+    Authorized for Admin and Warehouse Manager roles.
     Audit identity (`created_by`) is strictly derived from verified JWT.
     """
     db = get_database()
@@ -642,11 +647,11 @@ def create_supplier():
 
 
 @app.route("/api/suppliers/<supplier_id>", methods=["PATCH"])
-@require_auth(allowed_roles=["Admin"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
 def update_supplier(supplier_id):
     """
     Update supplier information.
-    Authorized for Admin role only.
+    Authorized for Admin and Warehouse Manager roles.
     Immutable fields (`supplier_id`, `created_at`, `created_by`) cannot be altered.
     """
     db = get_database()
@@ -750,11 +755,11 @@ def update_supplier(supplier_id):
 
 
 @app.route("/api/suppliers/<supplier_id>/status", methods=["PATCH"])
-@require_auth(allowed_roles=["Admin"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
 def update_supplier_status(supplier_id):
     """
     Activate or deactivate a supplier.
-    Authorized for Admin role only.
+    Authorized for Admin and Warehouse Manager roles.
     """
     db = get_database()
     if db is None:
@@ -2027,15 +2032,31 @@ def generate_next_payment_id(db, session=None) -> str:
         return "PAY0001"
 
 
-def compute_invoice_payment_status(total_amount: float, paid_amount: float, due_date_str: str) -> str:
+def generate_next_credit_id(db, session=None) -> str:
+    """Generate sequential CRD0001 identifier."""
+    latest = db.supplier_credits.find_one(
+        {"credit_id": {"$regex": r"^CRD\d{4,}$"}},
+        sort=[("credit_id", -1)],
+        session=session
+    )
+    if not latest or "credit_id" not in latest:
+        return "CRD0001"
+    try:
+        num = int(str(latest["credit_id"])[3:]) + 1
+        return f"CRD{num:04d}"
+    except (ValueError, IndexError):
+        return "CRD0001"
+
+
+def compute_invoice_payment_status(total_amount: float, paid_amount: float, due_date_str: str, credit_amount: float = 0.0) -> str:
     """
-    Compute invoice payment status according to E5.4 rules:
+    Compute invoice payment status according to E5.4 and return credit rules:
     - Paid: outstanding balance equals zero (or <= 0.005)
-    - Partially Paid: paid > 0, balance remains, and not overdue
-    - Unpaid: paid == 0, and not overdue
+    - Partially Paid: (paid + credit) > 0, balance remains, and not overdue
+    - Unpaid: (paid + credit) == 0, and not overdue
     - Overdue: balance remains and due date has passed
     """
-    outstanding = round(float(total_amount) - float(paid_amount), 2)
+    outstanding = round(float(total_amount) - float(paid_amount) - float(credit_amount), 2)
     if outstanding <= 0.005:
         return "Paid"
 
@@ -2052,7 +2073,7 @@ def compute_invoice_payment_status(total_amount: float, paid_amount: float, due_
 
     if is_overdue:
         return "Overdue"
-    if float(paid_amount) > 0.005:
+    if (float(paid_amount) + float(credit_amount)) > 0.005:
         return "Partially Paid"
     return "Unpaid"
 
@@ -2215,7 +2236,12 @@ def list_supplier_invoices():
     now_date = datetime.datetime.now(datetime.timezone.utc).date()
     for inv in invoices:
         if inv.get("payment_status") not in ["Paid"]:
-            computed_st = compute_invoice_payment_status(inv.get("total_amount", 0), inv.get("paid_amount", 0), inv.get("due_date"))
+            computed_st = compute_invoice_payment_status(
+                inv.get("total_amount", 0),
+                inv.get("paid_amount", 0),
+                inv.get("due_date"),
+                credit_amount=inv.get("credit_amount", 0.0)
+            )
             if computed_st != inv.get("payment_status"):
                 inv["payment_status"] = computed_st
 
@@ -2238,6 +2264,7 @@ def get_supplier_invoice_detail(invoice_id):
 
     ensure_invoice_indexes(db)
     ensure_payment_indexes(db)
+    ensure_credit_indexes(db)
 
     invoice = db.supplier_invoices.find_one({"invoice_id": invoice_id}, {"_id": 0})
     if not invoice:
@@ -2250,12 +2277,21 @@ def get_supplier_invoice_detail(invoice_id):
             return jsonify({"error": "Forbidden", "message": "Unauthorized facility access to invoice."}), 403
 
     # Dynamic status update check
-    current_status = compute_invoice_payment_status(invoice.get("total_amount", 0), invoice.get("paid_amount", 0), invoice.get("due_date"))
+    current_status = compute_invoice_payment_status(
+        invoice.get("total_amount", 0),
+        invoice.get("paid_amount", 0),
+        invoice.get("due_date"),
+        credit_amount=invoice.get("credit_amount", 0.0)
+    )
     invoice["payment_status"] = current_status
 
     # Attach payment history
     payments = list(db.supplier_payments.find({"invoice_id": invoice_id}, {"_id": 0}).sort("payment_date", -1))
     invoice["payments"] = payments
+
+    # Attach credit notes history
+    credits = list(db.supplier_credits.find({"invoice_id": invoice_id}, {"_id": 0}).sort("credit_date", -1))
+    invoice["credits"] = credits
 
     return jsonify({
         "success": True,
@@ -2486,9 +2522,23 @@ def create_supplier_invoice():
     if total_amount < 0:
         return jsonify({"error": "Validation Error", "message": "Total invoice amount cannot be negative."}), 400
 
+    # Check for unallocated credits for this PO / GR
+    unallocated_credits = list(db.supplier_credits.find({
+        "status": "Unallocated",
+        "$or": [
+            {"purchase_order_id": po_id},
+            {"goods_receipt_id": {"$in": gr_ids}}
+        ]
+    }))
+
+    tot_unalloc_cred = round(sum(float(c.get("credit_amount", 0.0)) for c in unallocated_credits), 2)
+    applied_credit = min(total_amount, tot_unalloc_cred)
+    initial_outstanding = max(0.0, round(total_amount - applied_credit, 2))
+    applied_credit_ids = [c["credit_id"] for c in unallocated_credits]
+
     # 9. Compute initial status and insert invoice
     now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    initial_status = compute_invoice_payment_status(total_amount, 0.0, due_date_str)
+    initial_status = compute_invoice_payment_status(total_amount, 0.0, due_date_str, credit_amount=applied_credit)
     invoice_id = generate_next_invoice_id(db)
 
     invoice_doc = {
@@ -2508,7 +2558,9 @@ def create_supplier_invoice():
         "discount_amount": discount_amount,
         "total_amount": total_amount,
         "paid_amount": 0.0,
-        "outstanding_amount": total_amount,
+        "credit_amount": applied_credit,
+        "credit_ids": applied_credit_ids,
+        "outstanding_amount": initial_outstanding,
         "payment_status": initial_status,
         "notes": str(data.get("notes", "")).strip() or None,
         "created_by": g.current_user.get("user_id", "USR0001"),
@@ -2519,6 +2571,15 @@ def create_supplier_invoice():
 
     try:
         db.supplier_invoices.insert_one(invoice_doc)
+        if applied_credit_ids:
+            db.supplier_credits.update_many(
+                {"credit_id": {"$in": applied_credit_ids}},
+                {"$set": {
+                    "status": "Applied",
+                    "invoice_id": invoice_id,
+                    "updated_at": now_iso
+                }}
+            )
     except pymongo.errors.DuplicateKeyError:
         return jsonify({
             "error": "Conflict",
@@ -2722,9 +2783,15 @@ def record_supplier_payment():
                 if amount > fresh_outstanding:
                     raise ValueError(f"Payment amount ({amount}) exceeds remaining outstanding balance ({fresh_outstanding}).")
 
+                inv_credit = float(fresh_inv.get("credit_amount", 0.0))
                 new_paid = round(float(fresh_inv.get("paid_amount", 0.0)) + amount, 2)
-                new_outstanding = round(float(fresh_inv.get("total_amount", 0.0)) - new_paid, 2)
-                new_status = compute_invoice_payment_status(fresh_inv.get("total_amount", 0.0), new_paid, fresh_inv.get("due_date"))
+                new_outstanding = max(0.0, round(float(fresh_inv.get("total_amount", 0.0)) - new_paid - inv_credit, 2))
+                new_status = compute_invoice_payment_status(
+                    fresh_inv.get("total_amount", 0.0),
+                    new_paid,
+                    fresh_inv.get("due_date"),
+                    credit_amount=inv_credit
+                )
 
                 # Update invoice
                 db.supplier_invoices.update_one(
@@ -2792,9 +2859,15 @@ def record_supplier_payment():
 
     # Non-transactional fallback with compensating rollback
     pay_id = generate_next_payment_id(db)
+    inv_credit = float(invoice.get("credit_amount", 0.0))
     new_paid = round(float(invoice.get("paid_amount", 0.0)) + amount, 2)
-    new_outstanding = round(float(invoice.get("total_amount", 0.0)) - new_paid, 2)
-    new_status = compute_invoice_payment_status(invoice.get("total_amount", 0.0), new_paid, invoice.get("due_date"))
+    new_outstanding = max(0.0, round(float(invoice.get("total_amount", 0.0)) - new_paid - inv_credit, 2))
+    new_status = compute_invoice_payment_status(
+        invoice.get("total_amount", 0.0),
+        new_paid,
+        invoice.get("due_date"),
+        credit_amount=inv_credit
+    )
 
     payment_doc = {
         "payment_id": pay_id,
@@ -2849,7 +2922,7 @@ def record_supplier_payment():
 @require_auth(allowed_roles=["Admin", "Warehouse Manager"])
 def get_supplier_financial_summary(supplier_id):
     """
-    Compute supplier-wise financial summary dynamically from underlying invoices and payments.
+    Compute supplier-wise financial summary dynamically from underlying invoices, payments, and return credits.
     Never stores independently editable totals that can drift.
     """
     db = get_database()
@@ -2858,6 +2931,7 @@ def get_supplier_financial_summary(supplier_id):
 
     ensure_invoice_indexes(db)
     ensure_payment_indexes(db)
+    ensure_credit_indexes(db)
 
     supplier = db.suppliers.find_one({"supplier_id": supplier_id}, {"_id": 0})
     if not supplier:
@@ -2865,10 +2939,11 @@ def get_supplier_financial_summary(supplier_id):
 
     invoices = list(db.supplier_invoices.find({"supplier_id": supplier_id}, {"_id": 0}))
     payments = list(db.supplier_payments.find({"supplier_id": supplier_id}, {"_id": 0}))
+    credits = list(db.supplier_credits.find({"supplier_id": supplier_id}, {"_id": 0}))
 
     total_invoiced = 0.0
     total_paid = 0.0
-    total_outstanding = 0.0
+    total_credited = sum(float(c.get("credit_amount", 0.0)) for c in credits)
     unpaid_count = 0
     partially_paid_count = 0
     overdue_count = 0
@@ -2877,12 +2952,11 @@ def get_supplier_financial_summary(supplier_id):
     for inv in invoices:
         tot = float(inv.get("total_amount", 0.0))
         pd = float(inv.get("paid_amount", 0.0))
-        out = round(tot - pd, 2)
+        cred = float(inv.get("credit_amount", 0.0))
         total_invoiced += tot
         total_paid += pd
-        total_outstanding += out
 
-        st = compute_invoice_payment_status(tot, pd, inv.get("due_date"))
+        st = compute_invoice_payment_status(tot, pd, inv.get("due_date"), credit_amount=cred)
         if st == "Paid":
             paid_count += 1
         elif st == "Partially Paid":
@@ -2892,19 +2966,23 @@ def get_supplier_financial_summary(supplier_id):
         else:
             unpaid_count += 1
 
+    total_outstanding = max(0.0, round(total_invoiced - total_paid - total_credited, 2))
+
     return jsonify({
         "success": True,
         "supplier_id": supplier_id,
         "supplier_name": supplier.get("supplier_name", ""),
         "total_invoiced_amount": round(total_invoiced, 2),
         "total_paid_amount": round(total_paid, 2),
+        "total_credited_amount": round(total_credited, 2),
         "total_outstanding_amount": round(total_outstanding, 2),
         "total_invoices_count": len(invoices),
         "unpaid_invoices_count": unpaid_count,
         "partially_paid_invoices_count": partially_paid_count,
         "overdue_invoices_count": overdue_count,
         "paid_invoices_count": paid_count,
-        "total_payments_count": len(payments)
+        "total_payments_count": len(payments),
+        "total_credits_count": len(credits)
     }), 200
 
 
@@ -2913,7 +2991,7 @@ def get_supplier_financial_summary(supplier_id):
 def get_supplier_purchase_history(supplier_id):
     """
     Retrieve comprehensive purchase history for a supplier:
-    POs, goods receipts, invoices, and payments with financial tracking.
+    POs, goods receipts, invoices, payments, and return credits with financial tracking.
     """
     db = get_database()
     if db is None:
@@ -2921,6 +2999,7 @@ def get_supplier_purchase_history(supplier_id):
 
     ensure_invoice_indexes(db)
     ensure_payment_indexes(db)
+    ensure_credit_indexes(db)
 
     supplier = db.suppliers.find_one({"supplier_id": supplier_id}, {"_id": 0})
     if not supplier:
@@ -2930,6 +3009,7 @@ def get_supplier_purchase_history(supplier_id):
     grs = list(db.goods_receipts.find({"supplier_id": supplier_id}, {"_id": 0}).sort("receipt_date", -1))
     invoices = list(db.supplier_invoices.find({"supplier_id": supplier_id}, {"_id": 0}).sort("invoice_date", -1))
     payments = list(db.supplier_payments.find({"supplier_id": supplier_id}, {"_id": 0}).sort("payment_date", -1))
+    credits = list(db.supplier_credits.find({"supplier_id": supplier_id}, {"_id": 0}).sort("credit_date", -1))
 
     # Index by purchase order
     grs_by_po = defaultdict(list)
@@ -2940,6 +3020,10 @@ def get_supplier_purchase_history(supplier_id):
     for i_doc in invoices:
         invoices_by_po[i_doc.get("purchase_order_id")].append(i_doc)
 
+    credits_by_po = defaultdict(list)
+    for c_doc in credits:
+        credits_by_po[c_doc.get("purchase_order_id")].append(c_doc)
+
     payments_by_inv = defaultdict(list)
     for p_doc in payments:
         payments_by_inv[p_doc.get("invoice_id")].append(p_doc)
@@ -2949,10 +3033,12 @@ def get_supplier_purchase_history(supplier_id):
         p_id = po["purchase_order_id"]
         linked_grs = grs_by_po.get(p_id, [])
         linked_invs = invoices_by_po.get(p_id, [])
+        linked_credits = credits_by_po.get(p_id, [])
 
         po_invoiced_total = sum(float(inv.get("total_amount", 0.0)) for inv in linked_invs)
         po_paid_total = sum(float(inv.get("paid_amount", 0.0)) for inv in linked_invs)
-        po_outstanding = round(po_invoiced_total - po_paid_total, 2)
+        po_credited_total = sum(float(cr.get("credit_amount", 0.0)) for cr in linked_credits)
+        po_outstanding = max(0.0, round(po_invoiced_total - po_paid_total - po_credited_total, 2))
 
         history_records.append({
             "purchase_order_id": p_id,
@@ -2975,14 +3061,27 @@ def get_supplier_purchase_history(supplier_id):
                     "due_date": inv.get("due_date"),
                     "total_amount": inv.get("total_amount", 0.0),
                     "paid_amount": inv.get("paid_amount", 0.0),
+                    "credit_amount": inv.get("credit_amount", 0.0),
                     "outstanding_amount": inv.get("outstanding_amount", 0.0),
                     "payment_status": inv.get("payment_status"),
                     "payments": payments_by_inv.get(inv.get("invoice_id"), [])
                 }
                 for inv in linked_invs
             ],
+            "credits": [
+                {
+                    "credit_id": cr.get("credit_id"),
+                    "return_id": cr.get("return_id"),
+                    "credit_date": cr.get("credit_date"),
+                    "credit_amount": cr.get("credit_amount", 0.0),
+                    "status": cr.get("status"),
+                    "invoice_id": cr.get("invoice_id")
+                }
+                for cr in linked_credits
+            ],
             "total_invoiced": round(po_invoiced_total, 2),
             "total_paid": round(po_paid_total, 2),
+            "total_credited": round(po_credited_total, 2),
             "total_outstanding": po_outstanding
         })
 
@@ -2998,7 +3097,7 @@ def get_supplier_purchase_history(supplier_id):
 @require_auth(allowed_roles=["Admin", "Warehouse Manager"])
 def get_global_supplier_financial_summary():
     """
-    Get aggregated financial summary across all registered suppliers.
+    Get aggregated financial summary across all registered suppliers including returns credit.
     """
     db = get_database()
     if db is None:
@@ -3006,36 +3105,51 @@ def get_global_supplier_financial_summary():
 
     ensure_invoice_indexes(db)
     ensure_payment_indexes(db)
+    ensure_credit_indexes(db)
 
     invoices = list(db.supplier_invoices.find({}, {"_id": 0}))
     payments = list(db.supplier_payments.find({}, {"_id": 0}))
+    credits = list(db.supplier_credits.find({}, {"_id": 0}))
 
     total_invoiced = 0.0
     total_paid = 0.0
-    total_outstanding = 0.0
+    total_credited = sum(float(c.get("credit_amount", 0.0)) for c in credits)
     unpaid_count = 0
     partially_paid_count = 0
     overdue_count = 0
     paid_count = 0
 
-    supplier_aggregates = defaultdict(lambda: {"invoiced": 0.0, "paid": 0.0, "outstanding": 0.0, "invoices_count": 0})
+    supplier_aggregates = defaultdict(lambda: {
+        "invoiced": 0.0,
+        "paid": 0.0,
+        "credited": 0.0,
+        "outstanding": 0.0,
+        "invoices_count": 0,
+        "credits_count": 0,
+        "supplier_name": ""
+    })
+
+    for c in credits:
+        s_id = c.get("supplier_id")
+        supplier_aggregates[s_id]["credited"] += float(c.get("credit_amount", 0.0))
+        supplier_aggregates[s_id]["credits_count"] += 1
+        if not supplier_aggregates[s_id]["supplier_name"]:
+            supplier_aggregates[s_id]["supplier_name"] = c.get("supplier_name", s_id)
 
     for inv in invoices:
         tot = float(inv.get("total_amount", 0.0))
         pd = float(inv.get("paid_amount", 0.0))
-        out = round(tot - pd, 2)
+        cred = float(inv.get("credit_amount", 0.0))
         total_invoiced += tot
         total_paid += pd
-        total_outstanding += out
 
         s_id = inv.get("supplier_id")
         supplier_aggregates[s_id]["invoiced"] += tot
         supplier_aggregates[s_id]["paid"] += pd
-        supplier_aggregates[s_id]["outstanding"] += out
         supplier_aggregates[s_id]["invoices_count"] += 1
         supplier_aggregates[s_id]["supplier_name"] = inv.get("supplier_name", s_id)
 
-        st = compute_invoice_payment_status(tot, pd, inv.get("due_date"))
+        st = compute_invoice_payment_status(tot, pd, inv.get("due_date"), credit_amount=cred)
         if st == "Paid":
             paid_count += 1
         elif st == "Partially Paid":
@@ -3045,14 +3159,21 @@ def get_global_supplier_financial_summary():
         else:
             unpaid_count += 1
 
+    for s_id, data in supplier_aggregates.items():
+        data["outstanding"] = max(0.0, round(data["invoiced"] - data["paid"] - data["credited"], 2))
+
+    total_outstanding = max(0.0, round(total_invoiced - total_paid - total_credited, 2))
+
     suppliers_breakdown = [
         {
             "supplier_id": s_id,
             "supplier_name": data["supplier_name"],
             "total_invoiced": round(data["invoiced"], 2),
             "total_paid": round(data["paid"], 2),
+            "total_credited": round(data["credited"], 2),
             "total_outstanding": round(data["outstanding"], 2),
-            "invoices_count": data["invoices_count"]
+            "invoices_count": data["invoices_count"],
+            "credits_count": data["credits_count"]
         }
         for s_id, data in supplier_aggregates.items()
     ]
@@ -3061,6 +3182,7 @@ def get_global_supplier_financial_summary():
         "success": True,
         "total_invoiced_amount": round(total_invoiced, 2),
         "total_paid_amount": round(total_paid, 2),
+        "total_credited_amount": round(total_credited, 2),
         "total_outstanding_amount": round(total_outstanding, 2),
         "total_invoices_count": len(invoices),
         "unpaid_invoices_count": unpaid_count,
@@ -3068,7 +3190,47 @@ def get_global_supplier_financial_summary():
         "overdue_invoices_count": overdue_count,
         "paid_invoices_count": paid_count,
         "total_payments_count": len(payments),
+        "total_credits_count": len(credits),
         "suppliers_breakdown": suppliers_breakdown
+    }), 200
+
+
+@app.route("/api/supplier-credits", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager"])
+def list_supplier_credits():
+    """
+    List all supplier credit records (credit notes / return credits).
+    Supports filtering by supplier_id, invoice_id, purchase_order_id, return_id, status.
+    """
+    db = get_database()
+    if db is None:
+        return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
+
+    ensure_credit_indexes(db)
+
+    filter_criteria = {}
+    supplier_param = request.args.get("supplier_id", "").strip()
+    invoice_param = request.args.get("invoice_id", "").strip()
+    po_param = request.args.get("purchase_order_id", "").strip()
+    return_param = request.args.get("return_id", "").strip()
+    status_param = request.args.get("status", "").strip()
+
+    if supplier_param and supplier_param != "all":
+        filter_criteria["supplier_id"] = supplier_param
+    if invoice_param:
+        filter_criteria["invoice_id"] = invoice_param
+    if po_param:
+        filter_criteria["purchase_order_id"] = po_param
+    if return_param:
+        filter_criteria["return_id"] = return_param
+    if status_param and status_param != "all":
+        filter_criteria["status"] = status_param
+
+    credits = list(db.supplier_credits.find(filter_criteria, {"_id": 0}).sort("credit_date", -1))
+    return jsonify({
+        "success": True,
+        "count": len(credits),
+        "credits": credits
     }), 200
 
 
@@ -3235,6 +3397,7 @@ def list_supplier_returns():
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     user_role = g.current_user.get("role")
     user_facility = g.current_user.get("facility_id")
@@ -3425,6 +3588,7 @@ def get_supplier_returns_summary_report():
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     user_role = g.current_user.get("role")
     user_facility = g.current_user.get("facility_id")
@@ -3573,6 +3737,7 @@ def get_supplier_return_detail(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id}, {"_id": 0})
     if not ret:
@@ -3645,6 +3810,7 @@ def get_supplier_return_tracking(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
     ensure_return_audit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id}, {"_id": 0})
@@ -3700,6 +3866,9 @@ def get_supplier_return_tracking(return_id):
             "total_quantity": ret.get("total_quantity", 0),
             "total_amount": ret.get("total_amount", 0.0)
         },
+        "credit_id": ret.get("credit_id"),
+        "credit_status": ret.get("credit_status"),
+        "credit_amount": ret.get("credit_amount"),
         "timestamps": {
             "created_at": ret.get("created_at"),
             "submitted_at": ret.get("submitted_at"),
@@ -3757,6 +3926,7 @@ def create_supplier_return():
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     data = request.get_json(silent=True)
     if not data or not isinstance(data, dict):
@@ -3981,6 +4151,7 @@ def update_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4161,6 +4332,7 @@ def submit_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4254,6 +4426,7 @@ def approve_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4347,6 +4520,7 @@ def reject_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4419,6 +4593,7 @@ def cancel_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4496,6 +4671,7 @@ def dispatch_supplier_return(return_id):
         return jsonify({"error": "Database unavailable", "message": "Could not connect to MongoDB Atlas."}), 503
 
     ensure_return_indexes(db)
+    ensure_credit_indexes(db)
 
     ret = db.supplier_returns.find_one({"return_id": return_id})
     if not ret:
@@ -4650,6 +4826,84 @@ def dispatch_supplier_return(return_id):
                     session=session
                 )
 
+                # Generate financial credit note for dispatched return (E5.5 Integration)
+                credit_amount = round(float(ret.get("total_amount", 0.0)), 2)
+                if credit_amount < 0.0:
+                    raise ValueError(f"Credit amount cannot be negative ({credit_amount}).")
+
+                # Duplicate credit check
+                existing_credit = db.supplier_credits.find_one({"return_id": return_id}, session=session)
+                if existing_credit:
+                    raise ValueError(f"Credit note already exists for return '{return_id}'.")
+
+                credit_id = generate_next_credit_id(db, session=session)
+
+                # Link to invoice if exists for this PO or GR
+                matching_inv = db.supplier_invoices.find_one({
+                    "$or": [
+                        {"purchase_order_id": ret.get("purchase_order_id")},
+                        {"goods_receipt_ids": ret.get("goods_receipt_id")}
+                    ]
+                }, session=session)
+
+                credit_status = "Unallocated"
+                inv_id = None
+
+                if matching_inv:
+                    inv_id = matching_inv["invoice_id"]
+                    credit_status = "Applied"
+                    cur_credit = float(matching_inv.get("credit_amount", 0.0))
+                    new_credit = round(cur_credit + credit_amount, 2)
+                    cur_total = float(matching_inv.get("total_amount", 0.0))
+                    cur_paid = float(matching_inv.get("paid_amount", 0.0))
+                    new_outstanding = max(0.0, round(cur_total - cur_paid - new_credit, 2))
+                    new_inv_status = compute_invoice_payment_status(
+                        cur_total, cur_paid, matching_inv.get("due_date"), credit_amount=new_credit
+                    )
+                    db.supplier_invoices.update_one(
+                        {"invoice_id": inv_id},
+                        {
+                            "$inc": {"credit_amount": credit_amount},
+                            "$push": {"credit_ids": credit_id},
+                            "$set": {
+                                "outstanding_amount": new_outstanding,
+                                "payment_status": new_inv_status,
+                                "updated_at": now_iso
+                            }
+                        },
+                        session=session
+                    )
+
+                credit_doc = {
+                    "credit_id": credit_id,
+                    "return_id": return_id,
+                    "supplier_id": ret.get("supplier_id"),
+                    "supplier_name": ret.get("supplier_name", ""),
+                    "purchase_order_id": ret.get("purchase_order_id"),
+                    "goods_receipt_id": ret.get("goods_receipt_id"),
+                    "invoice_id": inv_id,
+                    "credit_amount": credit_amount,
+                    "credit_date": now_iso,
+                    "status": credit_status,
+                    "reason": ret.get("return_reason") or "Supplier Return Dispatch Credit",
+                    "created_by": current_user_id,
+                    "created_by_name": current_username,
+                    "created_at": now_iso,
+                    "updated_at": now_iso
+                }
+                db.supplier_credits.insert_one(credit_doc, session=session)
+
+                db.supplier_returns.update_one(
+                    {"return_id": return_id},
+                    {"$set": {
+                        "credit_id": credit_id,
+                        "credit_amount": credit_amount,
+                        "credit_status": credit_status,
+                        "updated_at": now_iso
+                    }},
+                    session=session
+                )
+
             session.end_session()
 
             dispatched_ret = db.supplier_returns.find_one({"return_id": return_id}, {"_id": 0})
@@ -4685,6 +4939,9 @@ def dispatch_supplier_return(return_id):
     # Non-transactional execution with compensating rollback
     applied_stock_deductions = []
     created_txns = []
+    created_credit_id = None
+    updated_invoice_id = None
+    orig_invoice_state = None
 
     # Atomic conditional update
     upd_res = db.supplier_returns.update_one(
@@ -4752,6 +5009,89 @@ def dispatch_supplier_return(return_id):
             notes=ret.get("notes")
         )
 
+        # Generate financial credit for dispatched return (E5.5 Integration)
+        credit_amount = round(float(ret.get("total_amount", 0.0)), 2)
+        if credit_amount < 0.0:
+            raise ValueError(f"Credit amount cannot be negative ({credit_amount}).")
+
+        # Duplicate credit check
+        existing_credit = db.supplier_credits.find_one({"return_id": return_id})
+        if existing_credit:
+            raise ValueError(f"Credit note already exists for return '{return_id}'.")
+
+        credit_id = generate_next_credit_id(db)
+
+        matching_inv = db.supplier_invoices.find_one({
+            "$or": [
+                {"purchase_order_id": ret.get("purchase_order_id")},
+                {"goods_receipt_ids": ret.get("goods_receipt_id")}
+            ]
+        })
+
+        credit_status = "Unallocated"
+        inv_id = None
+
+        if matching_inv:
+            inv_id = matching_inv["invoice_id"]
+            credit_status = "Applied"
+            cur_credit = float(matching_inv.get("credit_amount", 0.0))
+            new_credit = round(cur_credit + credit_amount, 2)
+            cur_total = float(matching_inv.get("total_amount", 0.0))
+            cur_paid = float(matching_inv.get("paid_amount", 0.0))
+            new_outstanding = max(0.0, round(cur_total - cur_paid - new_credit, 2))
+            new_inv_status = compute_invoice_payment_status(
+                cur_total, cur_paid, matching_inv.get("due_date"), credit_amount=new_credit
+            )
+
+            orig_invoice_state = {
+                "outstanding_amount": matching_inv.get("outstanding_amount"),
+                "payment_status": matching_inv.get("payment_status")
+            }
+
+            db.supplier_invoices.update_one(
+                {"invoice_id": inv_id},
+                {
+                    "$inc": {"credit_amount": credit_amount},
+                    "$push": {"credit_ids": credit_id},
+                    "$set": {
+                        "outstanding_amount": new_outstanding,
+                        "payment_status": new_inv_status,
+                        "updated_at": now_iso
+                    }
+                }
+            )
+            updated_invoice_id = inv_id
+
+        credit_doc = {
+            "credit_id": credit_id,
+            "return_id": return_id,
+            "supplier_id": ret.get("supplier_id"),
+            "supplier_name": ret.get("supplier_name", ""),
+            "purchase_order_id": ret.get("purchase_order_id"),
+            "goods_receipt_id": ret.get("goods_receipt_id"),
+            "invoice_id": inv_id,
+            "credit_amount": credit_amount,
+            "credit_date": now_iso,
+            "status": credit_status,
+            "reason": ret.get("return_reason") or "Supplier Return Dispatch Credit",
+            "created_by": current_user_id,
+            "created_by_name": current_username,
+            "created_at": now_iso,
+            "updated_at": now_iso
+        }
+        db.supplier_credits.insert_one(credit_doc)
+        created_credit_id = credit_id
+
+        db.supplier_returns.update_one(
+            {"return_id": return_id},
+            {"$set": {
+                "credit_id": credit_id,
+                "credit_amount": credit_amount,
+                "credit_status": credit_status,
+                "updated_at": now_iso
+            }}
+        )
+
         dispatched_ret = db.supplier_returns.find_one({"return_id": return_id}, {"_id": 0})
         return jsonify({
             "success": True,
@@ -4777,6 +5117,29 @@ def dispatch_supplier_return(return_id):
             except Exception:
                 pass
 
+        if created_credit_id:
+            try:
+                db.supplier_credits.delete_one({"credit_id": created_credit_id})
+            except Exception:
+                pass
+
+        if updated_invoice_id and orig_invoice_state:
+            try:
+                db.supplier_invoices.update_one(
+                    {"invoice_id": updated_invoice_id},
+                    {
+                        "$inc": {"credit_amount": -credit_amount},
+                        "$pull": {"credit_ids": created_credit_id},
+                        "$set": {
+                            "outstanding_amount": orig_invoice_state["outstanding_amount"],
+                            "payment_status": orig_invoice_state["payment_status"],
+                            "updated_at": now_iso
+                        }
+                    }
+                )
+            except Exception:
+                pass
+
         try:
             db.supplier_returns.update_one(
                 {"return_id": return_id},
@@ -4785,6 +5148,9 @@ def dispatch_supplier_return(return_id):
                     "dispatched_by": None,
                     "dispatched_by_name": None,
                     "dispatch_date": None,
+                    "credit_id": None,
+                    "credit_amount": None,
+                    "credit_status": None,
                     "updated_at": now_iso
                 }}
             )
@@ -7955,6 +8321,14 @@ def repair_consistency():
             "error": "Ambiguous Violation",
             "message": f"Action '{action}' is either unsupported or ambiguous. Ambiguous violations cannot be repaired automatically and require manual administrative investigation."
         }), 422
+
+
+@app.errorhandler(pymongo.errors.PyMongoError)
+def handle_mongo_error(error):
+    return jsonify({
+        "error": "Database Unavailable",
+        "message": "Connection to MongoDB Atlas timed out or failed. Please check network connectivity and verify your current IP is whitelisted in MongoDB Atlas Network Access."
+    }), 503
 
 
 @app.errorhandler(404)

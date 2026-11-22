@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 
 export const GoodsReceiptsView: React.FC = () => {
-  const { currentUser, showToast, locations, refreshData } = useInventory();
+  const { currentUser, showToast, locations, refreshData, activePOForReceipt, setActivePOForReceipt } = useInventory();
 
   // State: Receipts list and loading
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
@@ -141,6 +141,20 @@ export const GoodsReceiptsView: React.FC = () => {
       setReceiptItems({});
     }
   };
+
+  // E5.3 Integration: Auto-select and open inward receipt modal when navigated from Purchase Orders
+  useEffect(() => {
+    if (activePOForReceipt && !isLoadingEligible) {
+      const targetPO = eligiblePOs.find((p) => p.purchase_order_id === activePOForReceipt);
+      if (targetPO) {
+        handleSelectPO(activePOForReceipt);
+        setIsInwardModalOpen(true);
+      } else if (eligiblePOs.length > 0) {
+        showToast(`Purchase order ${activePOForReceipt} is not in Approved or Partially Received status for receiving goods.`);
+      }
+      setActivePOForReceipt(null);
+    }
+  }, [activePOForReceipt, eligiblePOs, isLoadingEligible, setActivePOForReceipt, showToast]);
 
   // Set all items to full outstanding quantity
   const handleReceiveAllOutstanding = () => {
@@ -842,13 +856,12 @@ export const GoodsReceiptsView: React.FC = () => {
                                       value={currentInput}
                                       onChange={(e) => handleItemQtyChange(it.sku, e.target.value)}
                                       disabled={isSubmittingInward}
-                                      className={`w-28 text-right font-bold px-2 py-1 rounded-lg border text-xs focus:outline-none focus:ring-2 ${
-                                        currentInput > outstanding
-                                          ? 'border-rose-400 bg-rose-50 text-rose-700 focus:ring-rose-200'
-                                          : currentInput > 0
+                                      className={`w-28 text-right font-bold px-2 py-1 rounded-lg border text-xs focus:outline-none focus:ring-2 ${currentInput > outstanding
+                                        ? 'border-rose-400 bg-rose-50 text-rose-700 focus:ring-rose-200'
+                                        : currentInput > 0
                                           ? 'border-indigo-400 bg-indigo-50/40 text-indigo-700 focus:ring-indigo-200'
                                           : 'border-slate-200 bg-white text-slate-700 focus:ring-slate-200'
-                                      }`}
+                                        }`}
                                     />
                                   )}
                                 </td>

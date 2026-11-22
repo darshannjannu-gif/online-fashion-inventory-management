@@ -49,7 +49,8 @@ import {
   History,
   Info,
   DollarSign,
-  AlertTriangle
+  AlertTriangle,
+  Receipt
 } from 'lucide-react';
 
 const REASON_PRESETS = [
@@ -64,7 +65,7 @@ const REASON_PRESETS = [
 ];
 
 export const SupplierReturnsView: React.FC = () => {
-  const { currentUser, showToast, locations, refreshData } = useInventory();
+  const { currentUser, showToast, locations, refreshData, setActivePage } = useInventory();
 
   // Permissions
   const viewPermission = canViewSupplierReturns(currentUser);
@@ -798,6 +799,24 @@ export const SupplierReturnsView: React.FC = () => {
         </div>
       </div>
 
+      {/* No Active Supplier Warning Banner */}
+      {suppliers.filter((s) => s.status === 'Active').length === 0 && !isLoading && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>
+              <strong>No active suppliers found:</strong> Supplier returns can only be created for active vendors. Please register or activate a supplier first.
+            </span>
+          </div>
+          <button
+            onClick={() => setActivePage('suppliers')}
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold transition cursor-pointer flex-shrink-0"
+          >
+            Go to Suppliers Directory →
+          </button>
+        </div>
+      )}
+
       {/* Filter Toolbar */}
       <div className="bg-white p-3 rounded-2xl border border-black/[0.06] shadow-sm space-y-3">
         <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
@@ -1120,6 +1139,25 @@ export const SupplierReturnsView: React.FC = () => {
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2 animate-mac-fade">
               <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0 mt-0.5" />
               <span className="flex-1 font-medium">{createError}</span>
+            </div>
+          )}
+
+          {suppliers.filter((s) => s.status === 'Active').length === 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                <span>No active suppliers registered. Please register an active supplier first.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreateModalOpen(false);
+                  setActivePage('suppliers');
+                }}
+                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-[11px] cursor-pointer"
+              >
+                Go to Suppliers Directory →
+              </button>
             </div>
           )}
 
@@ -1969,6 +2007,31 @@ export const SupplierReturnsView: React.FC = () => {
                       </span>
                     </div>
                   </div>
+
+                  {/* Financial Credit Integration Banner */}
+                  {(trackingData.credit_id || trackingData.status === 'Dispatched') && (
+                    <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-xl flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700">
+                          <Receipt className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-semibold text-indigo-950 block">Supplier Credit Note</span>
+                          <span className="text-[10px] text-indigo-700 font-mono">
+                            {trackingData.credit_id ? `Credit Ref: ${trackingData.credit_id}` : 'Automatic Credit on Dispatch'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200/60">
+                          {trackingData.credit_status || 'Applied'}
+                        </span>
+                        <span className="text-xs font-bold text-indigo-900 block mt-0.5 font-mono">
+                          {formatCurrency(trackingData.credit_amount ?? trackingData.financial_totals.total_amount)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Items List */}
                   <div>

@@ -8,6 +8,9 @@ import re
 # Ensure backend root is in Python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+# Enforce isolated test database
+os.environ["MONGODB_DB"] = "fashion_inventory_test"
+
 from app import app, get_database
 from auth import (
     generate_access_token,
@@ -72,6 +75,8 @@ class SupplierModuleTestCase(unittest.TestCase):
         cls.app = app
         cls.client = app.test_client()
         cls.db = get_database()
+        if cls.db is None or cls.db.name != "fashion_inventory_test":
+            raise RuntimeError(f"FATAL SAFETY ABORT: Connected to '{cls.db.name if cls.db else None}'. Expected 'fashion_inventory_test'.")
         if cls.db is None:
             raise RuntimeError("Database connection unavailable for supplier tests.")
 
@@ -761,9 +766,12 @@ class SupplierModuleTestCase(unittest.TestCase):
         res_store_post = self.client.post("/api/suppliers", headers={"Authorization": f"Bearer {self.store_token}"}, data=json.dumps(payload), content_type="application/json")
         self.assertEqual(res_store_post.status_code, 403)
 
-        # 3. Warehouse Manager attempts POST -> 403 (Admin only)
-        res_wh_post = self.client.post("/api/suppliers", headers={"Authorization": f"Bearer {self.wh_token}"}, data=json.dumps(payload), content_type="application/json")
-        self.assertEqual(res_wh_post.status_code, 403)
+        # 3. Warehouse Manager can POST (register supplier) -> 201
+        wh_payload = dict(payload)
+        wh_payload["supplier_id"] = f"{self.test_sup_prefix}RBAC_WH"
+        wh_payload["supplier_name"] = "Panipat Weavers WH Test"
+        res_wh_post = self.client.post("/api/suppliers", headers={"Authorization": f"Bearer {self.wh_token}"}, data=json.dumps(wh_payload), content_type="application/json")
+        self.assertEqual(res_wh_post.status_code, 201)
 
         # 4. Admin registers supplier -> 201
         res_admin_post = self.client.post("/api/suppliers", headers={"Authorization": f"Bearer {self.admin_token}"}, data=json.dumps(payload), content_type="application/json")
@@ -787,23 +795,23 @@ class SupplierModuleTestCase(unittest.TestCase):
         res_wh_get_one = self.client.get(f"/api/suppliers/{sup_id}", headers={"Authorization": f"Bearer {self.wh_token}"})
         self.assertEqual(res_wh_get_one.status_code, 200)
 
-        # 8. Warehouse Manager attempts PATCH -> 403 (Admin only)
+        # 8. Warehouse Manager can PATCH supplier details -> 200
         res_wh_patch = self.client.patch(
             f"/api/suppliers/{sup_id}",
             headers={"Authorization": f"Bearer {self.wh_token}"},
             data=json.dumps({"city": "Karnal"}),
             content_type="application/json"
         )
-        self.assertEqual(res_wh_patch.status_code, 403)
+        self.assertEqual(res_wh_patch.status_code, 200)
 
-        # 9. Warehouse Manager attempts status toggle -> 403 (Admin only)
+        # 9. Warehouse Manager can toggle status -> 200
         res_wh_status = self.client.patch(
             f"/api/suppliers/{sup_id}/status",
             headers={"Authorization": f"Bearer {self.wh_token}"},
             data=json.dumps({"status": "Inactive"}),
             content_type="application/json"
         )
-        self.assertEqual(res_wh_status.status_code, 403)
+        self.assertEqual(res_wh_status.status_code, 200)
 
     # =========================================================================
     # 8. UNAUTHENTICATED & EXPIRED ACCESS REJECTION (HTTP 401)

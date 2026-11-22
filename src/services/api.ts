@@ -16,6 +16,7 @@ import {
   CreateSupplierInvoicePayload,
   SupplierPayment,
   CreateSupplierPaymentPayload,
+  SupplierCredit,
   SupplierFinancialSummary,
   SupplierPurchaseHistoryItem,
   SupplierReturn,
@@ -24,7 +25,6 @@ import {
   SupplierReturnAuditEvent,
   SupplierReturnTracking,
   SupplierReturnsSummary,
-  ExcessStockItem,
   ExcessStockResponse
 } from '../types/inventory';
 
@@ -79,7 +79,7 @@ export const tokenStorage = {
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 7000);
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
 
   const token = tokenStorage.getToken();
   const defaultHeaders: Record<string, string> = {
@@ -134,6 +134,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         }
         return await directRes.json();
       } catch (innerErr: any) {
+        if (innerErr.name === 'AbortError') {
+          throw new Error('Request to backend server timed out after 10 seconds.');
+        }
         throw innerErr;
       }
     }
@@ -852,6 +855,7 @@ export const api = {
       success: boolean;
       total_invoiced_amount: number;
       total_paid_amount: number;
+      total_credited_amount?: number;
       total_outstanding_amount: number;
       total_invoices_count: number;
       unpaid_invoices_count: number;
@@ -859,15 +863,39 @@ export const api = {
       overdue_invoices_count: number;
       paid_invoices_count: number;
       total_payments_count: number;
+      total_credits_count?: number;
       suppliers_breakdown: {
         supplier_id: string;
         supplier_name: string;
         total_invoiced: number;
         total_paid: number;
+        total_credited?: number;
         total_outstanding: number;
         invoices_count: number;
+        credits_count?: number;
       }[];
     }>('/supplier-financial-summary');
+  },
+
+  getSupplierCredits: (params?: {
+    supplier_id?: string;
+    invoice_id?: string;
+    purchase_order_id?: string;
+    return_id?: string;
+    status?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.supplier_id && params.supplier_id !== 'all') q.set('supplier_id', params.supplier_id);
+    if (params?.invoice_id) q.set('invoice_id', params.invoice_id);
+    if (params?.purchase_order_id) q.set('purchase_order_id', params.purchase_order_id);
+    if (params?.return_id) q.set('return_id', params.return_id);
+    if (params?.status && params.status !== 'all') q.set('status', params.status);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return request<{
+      success: boolean;
+      count: number;
+      credits: SupplierCredit[];
+    }>(`/supplier-credits${qs}`);
   },
 
   // ==========================================

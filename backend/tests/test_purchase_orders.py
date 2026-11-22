@@ -7,6 +7,9 @@ import datetime
 # Ensure backend root is in Python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+# Enforce isolated test database
+os.environ["MONGODB_DB"] = "fashion_inventory_test"
+
 from app import app, get_database
 from auth import (
     generate_access_token,
@@ -85,6 +88,8 @@ class PurchaseOrdersTestCase(unittest.TestCase):
         cls.app = app
         cls.client = app.test_client()
         cls.db = get_database()
+        if cls.db is None or cls.db.name != "fashion_inventory_test":
+            raise RuntimeError(f"FATAL SAFETY ABORT: Connected to '{cls.db.name if cls.db else None}'. Expected 'fashion_inventory_test'.")
         if cls.db is None:
             raise RuntimeError("Database connection unavailable for purchase order tests.")
 

@@ -1,5 +1,8 @@
 import React from 'react';
 import { InventoryProvider, useInventory } from './context/InventoryContext';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { LoginView } from './components/views/LoginView';
+import { AuthLoadingScreen } from './components/views/AuthLoadingScreen';
 import { MacWindowHeader } from './components/mac/MacWindowHeader';
 import { Sidebar } from './components/mac/Sidebar';
 import { DashboardView } from './components/views/DashboardView';
@@ -10,6 +13,7 @@ import { TransfersView } from './components/views/TransfersView';
 import { LocationsView } from './components/views/LocationsView';
 import { TransactionHistoryView } from './components/views/TransactionHistoryView';
 import { UsersView } from './components/views/UsersView';
+import { SuppliersView } from './components/views/SuppliersView';
 import { PurchaseOrdersView } from './components/views/PurchaseOrdersView';
 import { GoodsReceiptsView } from './components/views/GoodsReceiptsView';
 import { SupplierReturnsView } from './components/views/SupplierReturnsView';
@@ -34,6 +38,8 @@ const MainLayout: React.FC = () => {
         return <StockRequestsView />;
       case 'transfers':
         return <TransfersView />;
+      case 'suppliers':
+        return <SuppliersView />;
       case 'purchase_orders':
         return <PurchaseOrdersView />;
       case 'goods_receipts':
@@ -95,10 +101,29 @@ const MainLayout: React.FC = () => {
   );
 };
 
+const AppContent: React.FC = () => {
+  const { isAuthChecking, isAuthenticated, currentUser } = useInventory();
+
+  // 1. Session verification in progress -> show macOS loading screen (never a blank page)
+  if (isAuthChecking) {
+    return <AuthLoadingScreen />;
+  }
+
+  // 2. Unauthenticated / No valid session -> show dedicated LoginView
+  if (!isAuthenticated || !currentUser) {
+    return <LoginView />;
+  }
+
+  // 3. Authenticated -> render MainLayout with MacWindowHeader, Sidebar and ActiveView
+  return <MainLayout />;
+};
+
 export default function App() {
   return (
-    <InventoryProvider>
-      <MainLayout />
-    </InventoryProvider>
+    <ErrorBoundary>
+      <InventoryProvider>
+        <AppContent />
+      </InventoryProvider>
+    </ErrorBoundary>
   );
 }

@@ -8,8 +8,15 @@ from typing import Dict, Any, Optional, List, Tuple
 import jwt
 from flask import request, jsonify, g
 from werkzeug.security import generate_password_hash, check_password_hash
+from dotenv import load_dotenv
 
 from db import get_database
+
+_env_path = os.path.join(os.path.dirname(__file__), ".env")
+if os.path.exists(_env_path):
+    load_dotenv(_env_path)
+else:
+    load_dotenv()
 
 logger = logging.getLogger("fashion_inventory_auth")
 

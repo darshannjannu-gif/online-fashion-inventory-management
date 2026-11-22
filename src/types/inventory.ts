@@ -487,6 +487,24 @@ export interface SupplierPayment {
   created_at: string;
 }
 
+export interface SupplierCredit {
+  credit_id: string;
+  return_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  purchase_order_id: string;
+  goods_receipt_id: string;
+  invoice_id?: string | null;
+  credit_amount: number;
+  credit_date: string;
+  status: 'Applied' | 'Unallocated';
+  reason?: string;
+  created_by?: string;
+  created_by_name?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface SupplierInvoice {
   invoice_id: string;
   supplier_invoice_number: string;
@@ -504,6 +522,8 @@ export interface SupplierInvoice {
   discount_amount: number;
   total_amount: number;
   paid_amount: number;
+  credit_amount?: number;
+  credit_ids?: string[];
   outstanding_amount: number;
   payment_status: InvoicePaymentStatus;
   notes?: string | null;
@@ -512,6 +532,7 @@ export interface SupplierInvoice {
   created_at: string;
   updated_at: string;
   payments?: SupplierPayment[];
+  credits?: SupplierCredit[];
 }
 
 export interface CreateSupplierInvoicePayload {
@@ -545,6 +566,7 @@ export interface SupplierFinancialSummary {
   supplier_name: string;
   total_invoiced_amount: number;
   total_paid_amount: number;
+  total_credited_amount?: number;
   total_outstanding_amount: number;
   total_invoices_count: number;
   unpaid_invoices_count: number;
@@ -552,6 +574,7 @@ export interface SupplierFinancialSummary {
   overdue_invoices_count: number;
   paid_invoices_count: number;
   total_payments_count: number;
+  total_credits_count?: number;
 }
 
 export interface SupplierPurchaseHistoryItem {
@@ -571,12 +594,15 @@ export interface SupplierPurchaseHistoryItem {
     due_date: string;
     total_amount: number;
     paid_amount: number;
+    credit_amount?: number;
     outstanding_amount: number;
     payment_status: InvoicePaymentStatus;
     payments: SupplierPayment[];
   }[];
+  credits?: SupplierCredit[];
   total_invoiced: number;
   total_paid: number;
+  total_credited?: number;
   total_outstanding: number;
 }
 
@@ -635,6 +661,9 @@ export interface SupplierReturn {
   dispatched_by?: string | null;
   dispatched_by_name?: string | null;
   dispatch_date?: string | null;
+  credit_id?: string | null;
+  credit_amount?: number;
+  credit_status?: 'Applied' | 'Unallocated' | null;
   created_at: string;
   updated_at: string;
 }
@@ -706,6 +735,9 @@ export interface SupplierReturnTracking {
     total_quantity: number;
     total_amount: number;
   };
+  credit_id?: string | null;
+  credit_status?: 'Applied' | 'Unallocated' | null;
+  credit_amount?: number;
   timestamps: {
     created_at?: string | null;
     submitted_at?: string | null;

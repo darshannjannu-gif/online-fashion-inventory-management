@@ -20,6 +20,7 @@ export type NavigationPage =
   | 'inventory'
   | 'requests'
   | 'transfers'
+  | 'suppliers'
   | 'purchase_orders'
   | 'goods_receipts'
   | 'supplier_returns'
@@ -46,6 +47,8 @@ interface InventoryContextType {
   setSelectedLocationId: (id: string) => void;
   activePage: NavigationPage;
   setActivePage: (page: NavigationPage) => void;
+  activePOForReceipt: string | null;
+  setActivePOForReceipt: (id: string | null) => void;
   isSidebarCollapsed: boolean;
   setIsSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   globalSearch: string;
@@ -54,6 +57,7 @@ interface InventoryContextType {
   // Authentication & Session (E4 Stage 2)
   currentUser: AuthUser | null;
   isAuthenticated: boolean;
+  isAuthChecking: boolean;
   login: (username: string, password: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   isAuthModalOpen: boolean;
@@ -139,6 +143,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [selectedLocationId, setSelectedLocationId] = useState<string>('all');
   const [activePage, setActivePage] = useState<NavigationPage>('dashboard');
+  const [activePOForReceipt, setActivePOForReceipt] = useState<string | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
 
@@ -150,6 +155,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Authentication & Session States (E4 Stage 2)
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(tokenStorage.getUser());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(!!tokenStorage.getToken());
   const isAuthenticated = !!currentUser;
 
   const showToast = useCallback((msg: string) => {
@@ -163,16 +169,27 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     const token = tokenStorage.getToken();
     if (token) {
-      api.getMe().then((res) => {
-        if (res.user) {
-          setCurrentUser(res.user);
-          tokenStorage.setUser(res.user);
-        }
-      }).catch(() => {
-        // Token expired or invalid
-        tokenStorage.clear();
-        setCurrentUser(null);
-      });
+      setIsAuthChecking(true);
+      api.getMe()
+        .then((res) => {
+          if (res.user) {
+            setCurrentUser(res.user);
+            tokenStorage.setUser(res.user);
+          } else {
+            tokenStorage.clear();
+            setCurrentUser(null);
+          }
+        })
+        .catch(() => {
+          // Token expired or invalid
+          tokenStorage.clear();
+          setCurrentUser(null);
+        })
+        .finally(() => {
+          setIsAuthChecking(false);
+        });
+    } else {
+      setIsAuthChecking(false);
     }
   }, []);
 
@@ -182,7 +199,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       tokenStorage.setToken(res.token);
       tokenStorage.setUser(res.user);
       setCurrentUser(res.user);
-      showToast(`Welcome back, ${res.user.full_name} (${res.user.role})`);
+      showToast(`Welcome back, ${res.user.full_name || res.user.username} (${res.user.role})`);
       return { success: true, message: 'Authentication successful' };
     } catch (err: any) {
       const msg = err.message || 'Login failed';
@@ -193,6 +210,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const logout = useCallback(() => {
     tokenStorage.clear();
     setCurrentUser(null);
+    setActivePage('dashboard');
     showToast('Signed out successfully.');
   }, [showToast]);
 
@@ -362,10 +380,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-  // Initial load and whenever location filter changes
+  // Initial load and whenever location filter changes (only when authenticated)
   useEffect(() => {
-    loadBackendData(selectedLocationId);
-  }, [selectedLocationId, loadBackendData]);
+    if (isAuthenticated) {
+      loadBackendData(selectedLocationId);
+    } else {
+      setIsLoading(false);
+    }
+  }, [selectedLocationId, isAuthenticated, loadBackendData]);
 
   // Real-time stock lookup helper
   const getProductStock = useCallback((skuOrId: string): number => {
@@ -751,12 +773,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setSelectedLocationId,
         activePage,
         setActivePage,
+        activePOForReceipt,
+        setActivePOForReceipt,
         isSidebarCollapsed,
         setIsSidebarCollapsed,
         globalSearch,
         setGlobalSearch,
         currentUser,
         isAuthenticated,
+        isAuthChecking,
         login,
         logout,
         isAuthModalOpen,

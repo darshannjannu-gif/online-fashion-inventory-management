@@ -35,6 +35,7 @@ export const SupplierFinancialSummaryView: React.FC = () => {
   const [summaryData, setSummaryData] = useState<{
     total_invoiced_amount: number;
     total_paid_amount: number;
+    total_credited_amount?: number;
     total_outstanding_amount: number;
     total_invoices_count: number;
     unpaid_invoices_count: number;
@@ -42,13 +43,16 @@ export const SupplierFinancialSummaryView: React.FC = () => {
     overdue_invoices_count: number;
     paid_invoices_count: number;
     total_payments_count: number;
+    total_credits_count?: number;
     suppliers_breakdown: {
       supplier_id: string;
       supplier_name: string;
       total_invoiced: number;
       total_paid: number;
+      total_credited?: number;
       total_outstanding: number;
       invoices_count: number;
+      credits_count?: number;
     }[];
   } | null>(null);
 
@@ -182,7 +186,7 @@ export const SupplierFinancialSummaryView: React.FC = () => {
       </div>
 
       {/* Global Financial KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Invoiced */}
         <div className="bg-white rounded-2xl p-5 border border-black/[0.04] shadow-mac-card hover:shadow-mac-pop transition duration-300">
           <div className="flex items-center justify-between">
@@ -225,6 +229,29 @@ export const SupplierFinancialSummaryView: React.FC = () => {
             </div>
             <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
               <span>{summaryData?.total_payments_count || 0} payment vouchers logged</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Return Credits */}
+        <div className="bg-white rounded-2xl p-5 border border-black/[0.04] shadow-mac-card hover:shadow-mac-pop transition duration-300">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              Return Credits
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
+              <Receipt className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-bold text-indigo-700 tracking-tight">
+              ₹{(summaryData?.total_credited_amount || 0).toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+              })}
+            </div>
+            <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+              <span>{summaryData?.total_credits_count || 0} credit note{(summaryData?.total_credits_count || 0) !== 1 ? 's' : ''} logged</span>
             </div>
           </div>
         </div>
@@ -353,6 +380,7 @@ export const SupplierFinancialSummaryView: React.FC = () => {
                 <th className="py-3 px-4 text-center">Invoices</th>
                 <th className="py-3 px-4 text-right">Total Invoiced</th>
                 <th className="py-3 px-4 text-right">Total Settled</th>
+                <th className="py-3 px-4 text-right">Return Credits</th>
                 <th className="py-3 px-4 text-right">Outstanding Dues</th>
                 <th className="py-3 px-4 text-center">Settlement Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -361,14 +389,14 @@ export const SupplierFinancialSummaryView: React.FC = () => {
             <tbody className="divide-y divide-black/[0.04]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto text-emerald-600 mb-2" />
                     <span>Loading financial balances...</span>
                   </td>
                 </tr>
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <div className="w-10 h-10 rounded-2xl bg-slate-50 flex items-center justify-center mx-auto mb-2 text-slate-400 border border-slate-100">
                       <BarChart3 className="w-5 h-5" />
                     </div>
@@ -424,6 +452,13 @@ export const SupplierFinancialSummaryView: React.FC = () => {
 
                       <td className="py-3.5 px-4 text-right font-medium text-emerald-700">
                         ₹{sup.total_paid.toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
+                        })}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right font-medium text-indigo-700">
+                        ₹{(sup.total_credited || 0).toLocaleString('en-IN', {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2
                         })}
@@ -514,7 +549,7 @@ export const SupplierFinancialSummaryView: React.FC = () => {
 
             {/* Modal Financial Summary Ribbon */}
             {supplierFinancials && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-4 bg-slate-100/60 border-b border-black/[0.04] text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-4 bg-slate-100/60 border-b border-black/[0.04] text-xs">
                 <div className="bg-white p-3 rounded-xl border border-black/[0.04]">
                   <div className="text-[10px] text-slate-400 font-semibold uppercase">Total Invoiced</div>
                   <div className="text-base font-bold text-slate-900 mt-0.5">
@@ -528,6 +563,15 @@ export const SupplierFinancialSummaryView: React.FC = () => {
                   <div className="text-[10px] text-slate-400 font-semibold uppercase">Total Settled</div>
                   <div className="text-base font-bold text-emerald-700 mt-0.5">
                     ₹{supplierFinancials.total_paid_amount.toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2
+                    })}
+                  </div>
+                </div>
+                <div className="bg-white p-3 rounded-xl border border-black/[0.04]">
+                  <div className="text-[10px] text-slate-400 font-semibold uppercase">Return Credits</div>
+                  <div className="text-base font-bold text-indigo-700 mt-0.5">
+                    ₹{(supplierFinancials.total_credited_amount || 0).toLocaleString('en-IN', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2
                     })}

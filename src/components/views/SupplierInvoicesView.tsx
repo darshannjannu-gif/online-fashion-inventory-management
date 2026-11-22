@@ -845,6 +845,12 @@ export const SupplierInvoicesView: React.FC = () => {
                     <span>Paid to Date:</span>
                     <span>₹{selectedInvoice.paid_amount?.toFixed(2)}</span>
                   </div>
+                  {(selectedInvoice.credit_amount || 0) > 0 && (
+                    <div className="flex justify-between text-indigo-700 font-semibold">
+                      <span>Return Credits:</span>
+                      <span>-₹{(selectedInvoice.credit_amount || 0).toFixed(2)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-amber-700 font-bold border-t border-slate-200/60 pt-1">
                     <span>Outstanding:</span>
                     <span>₹{selectedInvoice.outstanding_amount?.toFixed(2)}</span>
@@ -902,6 +908,45 @@ export const SupplierInvoicesView: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Return Credits Section */}
+              {selectedInvoice.credits && selectedInvoice.credits.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
+                      Applied Return Credits ({selectedInvoice.credits.length})
+                    </h4>
+                  </div>
+                  <div className="border border-indigo-100 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-indigo-50/60 text-indigo-700 font-medium border-b border-indigo-100">
+                        <tr>
+                          <th className="py-2 px-3">Credit ID</th>
+                          <th className="py-2 px-3">Return ID</th>
+                          <th className="py-2 px-3">Date</th>
+                          <th className="py-2 px-3">Status</th>
+                          <th className="py-2 px-3 text-right">Credit Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-indigo-50">
+                        {selectedInvoice.credits.map((c) => (
+                          <tr key={c.credit_id} className="hover:bg-indigo-50/30">
+                            <td className="py-2 px-3 font-mono font-medium text-indigo-900">{c.credit_id}</td>
+                            <td className="py-2 px-3 font-mono text-slate-700">{c.return_id}</td>
+                            <td className="py-2 px-3 text-slate-600">{new Date(c.credit_date).toLocaleDateString()}</td>
+                            <td className="py-2 px-3">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {c.status}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-right font-semibold text-indigo-700">₹{c.credit_amount?.toFixed(2)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
         </Modal>
       )}

@@ -7,6 +7,7 @@ import {
   Boxes,
   GitPullRequest,
   ArrowLeftRight,
+  Building2,
   ShoppingBag,
   PackageCheck,
   RotateCcw,
@@ -88,12 +89,17 @@ export const Sidebar: React.FC = () => {
     },
     {
       id: 'users',
-      label: 'Team 9 & Roles',
+      label: 'Team & Roles',
       icon: Users2
     }
   ];
 
   const extensionNav: NavItem[] = [
+    {
+      id: 'suppliers',
+      label: 'Suppliers Directory',
+      icon: Building2
+    },
     {
       id: 'purchase_orders',
       label: 'Purchase Orders',
@@ -137,9 +143,8 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className={`relative select-none border-r border-black/[0.07] bg-[#F7F7F9]/90 backdrop-blur-xl flex flex-col justify-between transition-all duration-300 ease-in-out ${
-        isSidebarCollapsed ? 'w-16' : 'w-64'
-      }`}
+      className={`relative select-none border-r border-black/[0.07] bg-[#F7F7F9]/90 backdrop-blur-xl flex flex-col justify-between transition-all duration-300 ease-in-out ${isSidebarCollapsed ? 'w-16' : 'w-64'
+        }`}
     >
       {/* Top Navigation Sections */}
       <div className="p-3 space-y-5 overflow-y-auto max-h-[calc(100vh-180px)]">
@@ -159,25 +164,22 @@ export const Sidebar: React.FC = () => {
                   key={item.id}
                   onClick={() => setActivePage(item.id)}
                   title={isSidebarCollapsed ? item.label : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/60 font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
-                  }`}
+                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${isActive
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/60 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
+                    }`}
                 >
                   <Icon
-                    className={`w-4 h-4 flex-shrink-0 transition-colors ${
-                      isActive ? 'text-slate-900' : 'text-slate-400'
-                    }`}
+                    className={`w-4 h-4 flex-shrink-0 transition-colors ${isActive ? 'text-slate-900' : 'text-slate-400'
+                      }`}
                   />
                   {!isSidebarCollapsed && (
                     <div className="flex-1 flex items-center justify-between text-left">
                       <span>{item.label}</span>
                       {item.badge !== undefined && (
                         <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                            item.badgeColor || 'bg-slate-200/70 text-slate-700'
-                          }`}
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${item.badgeColor || 'bg-slate-200/70 text-slate-700'
+                            }`}
                         >
                           {item.badge}
                         </span>
@@ -206,16 +208,14 @@ export const Sidebar: React.FC = () => {
                   key={item.id}
                   onClick={() => setActivePage(item.id)}
                   title={isSidebarCollapsed ? item.label : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-white text-slate-900 shadow-sm border border-slate-200/60 font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
-                  }`}
+                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${isActive
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/60 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
+                    }`}
                 >
                   <Icon
-                    className={`w-4 h-4 flex-shrink-0 transition-colors ${
-                      isActive ? 'text-slate-900' : 'text-slate-400'
-                    }`}
+                    className={`w-4 h-4 flex-shrink-0 transition-colors ${isActive ? 'text-slate-900' : 'text-slate-400'
+                      }`}
                   />
                   {!isSidebarCollapsed && (
                     <div className="flex-1 flex items-center justify-between text-left">
@@ -266,16 +266,14 @@ export const Sidebar: React.FC = () => {
                     key={item.id}
                     onClick={() => setActivePage(item.id)}
                     title={isSidebarCollapsed ? item.label : undefined}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
-                      isActive
-                        ? 'bg-purple-50 text-purple-900 shadow-sm border border-purple-200/70 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
-                    }`}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${isActive
+                      ? 'bg-purple-50 text-purple-900 shadow-sm border border-purple-200/70 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-black/[0.03]'
+                      }`}
                   >
                     <Icon
-                      className={`w-4 h-4 flex-shrink-0 transition-colors ${
-                        isActive ? 'text-purple-700' : 'text-slate-400'
-                      }`}
+                      className={`w-4 h-4 flex-shrink-0 transition-colors ${isActive ? 'text-purple-700' : 'text-slate-400'
+                        }`}
                     />
                     {!isSidebarCollapsed && (
                       <div className="flex-1 flex items-center justify-between text-left">
@@ -290,13 +288,13 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom info panel (Team 9 Engine Status) */}
+      {/* Bottom info panel (Didoxx Inventory Engine Status) */}
       <div className="p-3 border-t border-black/[0.07] space-y-2">
         {!isSidebarCollapsed ? (
           <div className="p-3 rounded-2xl bg-white/70 border border-slate-200/70 shadow-sm text-left">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
               <Terminal className="w-3.5 h-3.5 text-indigo-600" />
-              <span>AtelierIMS Engine Active</span>
+              <span>Didoxx Inventory Engine Active</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
               E1 Inventory • E2 Transfers • E3 OS Consistency • E4 DSA Monitoring. Connected to MongoDB Atlas.
@@ -304,28 +302,28 @@ export const Sidebar: React.FC = () => {
             <button
               onClick={() => {
                 setActivePage('users');
-                showToast('Viewing Team 9 project architecture & RBAC roles.');
+                showToast('Viewing Didoxx Inventory architecture & RBAC roles.');
               }}
               className="mt-2 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
             >
-              <span>View Specs & Team 9</span>
+              <span>View Specs & Roles</span>
               <ExternalLink className="w-3 h-3" />
             </button>
           </div>
         ) : (
           <button
             onClick={() => setActivePage('users')}
-            title="Team 9 Mini Project Details"
+            title="Didoxx Inventory Architecture Details"
             className="w-full flex justify-center py-2 text-indigo-600 hover:bg-white rounded-xl transition-colors"
           >
             <Terminal className="w-4 h-4" />
           </button>
         )}
 
-        {/* macOS Status Footer */}
+        {/* Status Footer */}
         {!isSidebarCollapsed && (
           <div className="px-2 pt-1 flex items-center justify-between text-[11px] text-slate-400">
-            <span>Team 9 Mini Project</span>
+            <span>Didoxx Inventory Enterprise</span>
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
               Atlas Live Cluster

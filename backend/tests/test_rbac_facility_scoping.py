@@ -7,6 +7,9 @@ import datetime
 # Ensure backend root is in Python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+# Enforce isolated test database
+os.environ["MONGODB_DB"] = "fashion_inventory_test"
+
 from app import app, get_database
 from auth import generate_access_token
 
@@ -61,6 +64,8 @@ class RBACAndFacilityScopingTestCase(unittest.TestCase):
         cls.app = app
         cls.client = app.test_client()
         cls.db = get_database()
+        if cls.db is None or cls.db.name != "fashion_inventory_test":
+            raise RuntimeError(f"FATAL SAFETY ABORT: Connected to '{cls.db.name if cls.db else None}'. Expected 'fashion_inventory_test'.")
         if cls.db is None:
             raise RuntimeError("Database connection unavailable for RBAC tests.")
 
@@ -92,6 +97,14 @@ class RBACAndFacilityScopingTestCase(unittest.TestCase):
         })
 
         now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # Seed locations
+        for loc, ltype in [(cls.wh1, "Warehouse"), (cls.wh2, "Warehouse"), (cls.st1, "Store"), (cls.st2, "Store")]:
+            cls.db.locations.update_one(
+                {"location_id": loc},
+                {"$set": {"location_id": loc, "location_name": f"Facility {loc}", "location_type": ltype}},
+                upsert=True
+            )
+
         # Seed inventory at WH01, WH02, ST01, ST02
         for loc in [cls.wh1, cls.wh2, cls.st1, cls.st2]:
             cls.db.inventory.insert_one({

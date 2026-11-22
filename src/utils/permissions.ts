@@ -237,14 +237,14 @@ export const canViewSuppliers = (user: AuthUser | null): PermissionResult => {
 
 export const canManageSuppliers = (user: AuthUser | null): PermissionResult => {
   if (!user) {
-    return { allowed: false, reason: 'Administrator sign in required to manage suppliers.' };
+    return { allowed: false, reason: 'Sign in required to manage suppliers.' };
   }
-  if (user.role === 'Admin') {
+  if (user.role === 'Admin' || user.role === 'Warehouse Manager') {
     return { allowed: true };
   }
   return {
     allowed: false,
-    reason: 'Registering, updating, or modifying suppliers is restricted to Platform Administrators.'
+    reason: 'Registering, updating, or modifying suppliers is restricted to Platform Administrators and Warehouse Managers.'
   };
 };
 
