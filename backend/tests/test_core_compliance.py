@@ -48,15 +48,27 @@ class TestCoreComplianceSuite(unittest.TestCase):
         cls.db.users.delete_many({"username": {"$regex": "^test_core_"}})
         ensure_auth_indexes(cls.db)
 
-        # Seed test locations if not present in test database
+        # Seed test locations with canonical location_type & location_name fields
         cls.db.locations.update_one(
             {"location_id": "WH01"},
-            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "type": "Warehouse", "city": "Bangalore"}},
+            {"$set": {
+                "location_id": "WH01",
+                "location_name": "Central Warehouse",
+                "location_type": "Warehouse",
+                "type": "Warehouse",
+                "city": "Bengaluru"
+            }},
             upsert=True
         )
         cls.db.locations.update_one(
             {"location_id": "ST01"},
-            {"$set": {"location_id": "ST01", "location_name": "Indiranagar Store", "type": "Store", "city": "Bangalore"}},
+            {"$set": {
+                "location_id": "ST01",
+                "location_name": "Indiranagar Store",
+                "location_type": "Store",
+                "type": "Store",
+                "city": "Bengaluru"
+            }},
             upsert=True
         )
 
@@ -109,13 +121,17 @@ class TestCoreComplianceSuite(unittest.TestCase):
         cls.db.users.delete_many({"username": {"$regex": "^test_core_"}})
 
     def tearDown(self):
-        # Clean up only test records created with prefix TEST-
-        self.db.products.delete_many({"sku": {"$regex": "^TEST-"}})
-        self.db.inventory.delete_many({"sku": {"$regex": "^TEST-"}})
-        self.db.low_stock.delete_many({"sku": {"$regex": "^TEST-"}})
-        self.db.transactions.delete_many({"sku": {"$regex": "^TEST-"}})
-        self.db.stock_requests.delete_many({"sku": {"$regex": "^TEST-"}})
-        self.db.transfers.delete_many({"sku": {"$regex": "^TEST-"}})
+        # Clean up only test records explicitly created by this suite
+        owned_skus = [
+            "TEST-DEL-001", "TEST-DEL-002", "TEST-DEL-003", "TEST-DEL-004",
+            "TEST-DEL-005", "TEST-DUP-SKU", "TEST-RBAC-001", "TEST-SKU-001"
+        ]
+        self.db.products.delete_many({"sku": {"$in": owned_skus}})
+        self.db.inventory.delete_many({"sku": {"$in": owned_skus}})
+        self.db.low_stock.delete_many({"sku": {"$in": owned_skus}})
+        self.db.transactions.delete_many({"sku": {"$in": owned_skus}})
+        self.db.stock_requests.delete_many({"sku": {"$in": owned_skus}})
+        self.db.transfers.delete_many({"sku": {"$in": owned_skus}})
 
     def test_fr02_create_product_success(self):
         """FR-02 & FR-04: Test product creation with initial stock and allocations."""

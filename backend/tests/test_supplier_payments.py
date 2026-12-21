@@ -127,6 +127,13 @@ class SupplierPaymentsTestCase(unittest.TestCase):
 
         cls.clean_test_fixtures()
 
+        # Ensure required WH01 location exists with canonical location_type
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "type": "Warehouse", "city": "Bengaluru"}},
+            upsert=True
+        )
+
         # Provision test users
         cls.admin_token = cls._create_user_and_token("test_pay_admin", "Admin", "all")
         cls.wh_mgr_wh01_token = cls._create_user_and_token("test_pay_wh_mgr_wh01", "Warehouse Manager", "WH01")
@@ -170,8 +177,13 @@ class SupplierPaymentsTestCase(unittest.TestCase):
     def _auth_header(self, token):
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
-    def _create_test_invoice(self, invoice_id, total_amount, due_date="2026-11-30", invoice_date="2026-10-31", dest="WH01"):
-        """Direct helper to insert a test invoice document."""
+    def _create_test_invoice(self, invoice_id, total_amount, due_date=None, invoice_date=None, dest="WH01"):
+        """Direct helper to insert a test invoice document with relative dates."""
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        if invoice_date is None:
+            invoice_date = today.isoformat()
+        if due_date is None:
+            due_date = (today + datetime.timedelta(days=30)).isoformat()
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
         inv_doc = {
             "invoice_id": invoice_id,
@@ -323,7 +335,8 @@ class SupplierPaymentsTestCase(unittest.TestCase):
 
     def test_05_correct_paid_status(self):
         """Test 5: Status helper correctly classifies Paid when balance is zero."""
-        st = compute_invoice_payment_status(5000.0, 5000.0, "2026-11-30")
+        future_date = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat()
+        st = compute_invoice_payment_status(5000.0, 5000.0, future_date)
         self.assertEqual(st, "Paid")
 
     def test_06_correct_partially_paid_status(self):

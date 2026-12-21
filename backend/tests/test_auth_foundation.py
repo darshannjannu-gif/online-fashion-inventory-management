@@ -177,13 +177,14 @@ class AuthFoundationTestCase(unittest.TestCase):
         self.assertIn("jti", payload)
         self.assertGreater(payload["exp"], payload["iat"])
 
-        # Verify last_login updated
+        # Verify last_login updated in both DB and login JSON response
         db_user = self.db.users.find_one({"username": self.admin_user})
         self.assertIsNotNone(db_user.get("last_login"))
+        self.assertEqual(data.get("user", {}).get("last_login"), db_user.get("last_login"))
 
     def test_03_login_invalid_credentials(self):
         """
-        Verify login rejects invalid passwords, nonexistent usernames, and malformed inputs.
+        Verify login rejects invalid passwords, whitespace-altered passwords, nonexistent usernames, and malformed inputs.
         """
         # Wrong password
         res = self.client.post("/api/auth/login", json={
@@ -192,6 +193,14 @@ class AuthFoundationTestCase(unittest.TestCase):
         })
         self.assertEqual(res.status_code, 401)
         self.assertEqual(res.get_json().get("error"), "Unauthorized")
+
+        # Password with extra surrounding whitespace must NOT match (no silent .strip())
+        res_ws = self.client.post("/api/auth/login", json={
+            "username": self.admin_user,
+            "password": f" {self.admin_pass} "
+        })
+        self.assertEqual(res_ws.status_code, 401)
+        self.assertEqual(res_ws.get_json().get("error"), "Unauthorized")
 
         # Nonexistent username
         res = self.client.post("/api/auth/login", json={

@@ -62,17 +62,35 @@ class TestExcessStockModule(unittest.TestCase):
         if cls.db.name == "fashion_inventory":
             raise RuntimeError("FATAL SAFETY ABORT: Connected to production database! Halting!")
 
-        # Clean slate in isolated test db
-        cls.db.users.drop()
-        cls.db.products.drop()
-        cls.db.inventory.drop()
-        cls.db.locations.drop()
-        cls.db.low_stock.drop()
-        cls.db.transactions.drop()
-        cls.db.stock_requests.drop()
-        cls.db.transfers.drop()
+        # Dedicated fixture identifiers (never drops shared test collections or DB)
+        cls.test_usernames = ["test_admin_e6", "test_wh_mgr_e6", "test_store_mgr_e6"]
+        cls.test_skus = ["TEST-E6-SKU-001", "TEST-E6-SKU-002", "TEST-E6-SKU-003"]
+        cls.test_inv_ids = ["TEST-E6-INV-001", "TEST-E6-INV-002", "TEST-E6-INV-003", "TEST-E6-INV-004"]
 
+        cls.clean_test_records()
         ensure_auth_indexes(cls.db)
+
+        # Capture baseline counts before seeding so assertions stay strict on shared test DB
+        cls.baseline_inv_count = cls.db.inventory.count_documents({})
+        cls.baseline_products = {p["sku"]: p for p in cls.db.products.find({}, {"_id": 0})}
+        cls.baseline_all_inv = list(cls.db.inventory.find({}, {"_id": 0}))
+        cls.baseline_excess_all = evaluate_excess_stock_dataset(
+            cls.baseline_all_inv, cls.baseline_products, location_id="all", limit=5000
+        )["count"]
+        cls.baseline_excess_wh01 = evaluate_excess_stock_dataset(
+            cls.baseline_all_inv, cls.baseline_products, location_id="WH01", limit=5000
+        )["count"]
+        cls.baseline_excess_dresses = evaluate_excess_stock_dataset(
+            cls.baseline_all_inv, cls.baseline_products, location_id="all", category="Dresses", limit=5000
+        )["count"]
+
+        # Ensure required locations exist without wiping others
+        for loc_id, name, ltype in [("WH01", "Central Warehouse", "Warehouse"), ("ST01", "Indiranagar Store", "Store")]:
+            cls.db.locations.update_one(
+                {"location_id": loc_id},
+                {"$setOnInsert": {"location_id": loc_id, "location_name": name, "location_type": ltype, "city": "Bengaluru"}},
+                upsert=True
+            )
 
         # Seed test users
         cls.admin_user = create_user_account(
@@ -108,8 +126,8 @@ class TestExcessStockModule(unittest.TestCase):
         # Seed sample test products
         cls.db.products.insert_many([
             {
-                "sku": "TEST-SKU-001",
-                "product_name": "Silk Evening Dress",
+                "sku": "TEST-E6-SKU-001",
+                "product_name": "E6 Silk Evening Dress",
                 "category": "Dresses",
                 "brand": "Atelier Exclusive",
                 "size": "M",
@@ -117,8 +135,8 @@ class TestExcessStockModule(unittest.TestCase):
                 "price_inr": 4500.0
             },
             {
-                "sku": "TEST-SKU-002",
-                "product_name": "Linen Tailored Trouser",
+                "sku": "TEST-E6-SKU-002",
+                "product_name": "E6 Linen Tailored Trouser",
                 "category": "Trousers",
                 "brand": "Atelier Casual",
                 "size": "32",
@@ -126,8 +144,8 @@ class TestExcessStockModule(unittest.TestCase):
                 "price_inr": 2200.0
             },
             {
-                "sku": "TEST-SKU-003",
-                "product_name": "Cashmere Knit Sweater",
+                "sku": "TEST-E6-SKU-003",
+                "product_name": "E6 Cashmere Knit Sweater",
                 "category": "Knitwear",
                 "brand": "Atelier Winter",
                 "size": "L",
@@ -137,14 +155,14 @@ class TestExcessStockModule(unittest.TestCase):
         ])
 
         # Seed sample test inventory
-        # TEST-SKU-001 at WH01: QOH=50, RL=10 -> Threshold=25 -> Excess=25, Reserved=5 -> Transferable=25
-        # TEST-SKU-002 at WH01: QOH=40, RL=10 -> Threshold=25 -> Excess=15, Reserved=30 -> Transferable=10
-        # TEST-SKU-003 at ST01: QOH=12, RL=5  -> Threshold=13 -> Not excess (12 <= 13)
-        # TEST-SKU-001 at ST01: QOH=30, RL=8  -> Threshold=20 -> Excess=10, Reserved=0 -> Transferable=10
+        # TEST-E6-SKU-001 at WH01: QOH=50, RL=10 -> Threshold=25 -> Excess=25, Reserved=5 -> Transferable=25
+        # TEST-E6-SKU-002 at WH01: QOH=40, RL=10 -> Threshold=25 -> Excess=15, Reserved=30 -> Transferable=10
+        # TEST-E6-SKU-003 at ST01: QOH=12, RL=5  -> Threshold=13 -> Not excess (12 <= 13)
+        # TEST-E6-SKU-001 at ST01: QOH=30, RL=8  -> Threshold=20 -> Excess=10, Reserved=0 -> Transferable=10
         cls.db.inventory.insert_many([
             {
-                "inventory_id": "TEST-INV-001",
-                "sku": "TEST-SKU-001",
+                "inventory_id": "TEST-E6-INV-001",
+                "sku": "TEST-E6-SKU-001",
                 "location_id": "WH01",
                 "location_name": "Central Warehouse",
                 "location_type": "Warehouse",
@@ -154,8 +172,8 @@ class TestExcessStockModule(unittest.TestCase):
                 "reorder_level": 10
             },
             {
-                "inventory_id": "TEST-INV-002",
-                "sku": "TEST-SKU-002",
+                "inventory_id": "TEST-E6-INV-002",
+                "sku": "TEST-E6-SKU-002",
                 "location_id": "WH01",
                 "location_name": "Central Warehouse",
                 "location_type": "Warehouse",
@@ -165,8 +183,8 @@ class TestExcessStockModule(unittest.TestCase):
                 "reorder_level": 10
             },
             {
-                "inventory_id": "TEST-INV-003",
-                "sku": "TEST-SKU-003",
+                "inventory_id": "TEST-E6-INV-003",
+                "sku": "TEST-E6-SKU-003",
                 "location_id": "ST01",
                 "location_name": "Indiranagar Store",
                 "location_type": "Store",
@@ -176,8 +194,8 @@ class TestExcessStockModule(unittest.TestCase):
                 "reorder_level": 5
             },
             {
-                "inventory_id": "TEST-INV-004",
-                "sku": "TEST-SKU-001",
+                "inventory_id": "TEST-E6-INV-004",
+                "sku": "TEST-E6-SKU-001",
                 "location_id": "ST01",
                 "location_name": "Indiranagar Store",
                 "location_type": "Store",
@@ -189,10 +207,18 @@ class TestExcessStockModule(unittest.TestCase):
         ])
 
     @classmethod
-    def tearDownClass(cls):
-        # Drop test database on completion
+    def clean_test_records(cls):
+        """Delete only documents created by this test suite (never drops shared DB/collections)."""
         if cls.db is not None and cls.db.name == "fashion_inventory_test":
-            cls.db.client.drop_database("fashion_inventory_test")
+            cls.db.users.delete_many({"username": {"$in": cls.test_usernames}})
+            cls.db.products.delete_many({"sku": {"$in": cls.test_skus}})
+            cls.db.inventory.delete_many({
+                "$or": [{"inventory_id": {"$in": cls.test_inv_ids}}, {"sku": {"$in": cls.test_skus}}]
+            })
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.clean_test_records()
 
     # =========================================================================
     # 1. MATHEMATICAL FORMULA & CALCULATION TESTS
@@ -253,8 +279,10 @@ class TestExcessStockModule(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         data = json.loads(res.data)
         self.assertTrue(data["success"])
-        # Items qualifying: TEST-INV-001 (WH01), TEST-INV-002 (WH01), TEST-INV-004 (ST01)
-        self.assertEqual(data["count"], 3)
+        # Items qualifying among fixtures: TEST-E6-INV-001 (WH01), TEST-E6-INV-002 (WH01), TEST-E6-INV-004 (ST01)
+        self.assertEqual(data["count"], self.baseline_excess_all + 3)
+        fixture_ids = {it["inventory_id"] for it in data["items"] if it["sku"].startswith("TEST-E6-")}
+        self.assertEqual(fixture_ids, {"TEST-E6-INV-001", "TEST-E6-INV-002", "TEST-E6-INV-004"})
         self.assertEqual(data["multiplier_used"], EXCESS_STOCK_MULTIPLIER)
 
     def test_07_facility_scoping_enforcement(self):
@@ -272,7 +300,9 @@ class TestExcessStockModule(unittest.TestCase):
         )
         self.assertEqual(res_own.status_code, 200)
         data = json.loads(res_own.data)
-        self.assertEqual(data["count"], 2)  # INV-001 and INV-002 only
+        self.assertEqual(data["count"], self.baseline_excess_wh01 + 2)
+        fixture_ids = {it["inventory_id"] for it in data["items"] if it["sku"].startswith("TEST-E6-")}
+        self.assertEqual(fixture_ids, {"TEST-E6-INV-001", "TEST-E6-INV-002"})
 
     # =========================================================================
     # 3. FILTERING, SEARCH, SORTING & VALUATION TESTS
@@ -286,21 +316,23 @@ class TestExcessStockModule(unittest.TestCase):
             headers={"Authorization": f"Bearer {self.admin_token}"}
         )
         data_cat = json.loads(res_cat.data)
-        self.assertEqual(data_cat["count"], 2)  # TEST-SKU-001 at WH01 and ST01
+        self.assertEqual(data_cat["count"], self.baseline_excess_dresses + 2)
+        dress_fixture_ids = {it["inventory_id"] for it in data_cat["items"] if it["sku"] == "TEST-E6-SKU-001"}
+        self.assertEqual(dress_fixture_ids, {"TEST-E6-INV-001", "TEST-E6-INV-004"})
 
-        # Search filter: Trouser
+        # Search filter: E6 Linen Tailored Trouser
         res_search = self.client.get(
-            "/api/inventory/excess-stock?search=Trouser",
+            "/api/inventory/excess-stock?search=E6+Linen+Tailored+Trouser",
             headers={"Authorization": f"Bearer {self.admin_token}"}
         )
         data_search = json.loads(res_search.data)
         self.assertEqual(data_search["count"], 1)
-        self.assertEqual(data_search["items"][0]["sku"], "TEST-SKU-002")
+        self.assertEqual(data_search["items"][0]["sku"], "TEST-E6-SKU-002")
 
     def test_09_valuation_accuracy(self):
         """Valuation must equal excess_quantity * price_inr."""
         res = self.client.get(
-            "/api/inventory/excess-stock?search=Trouser",
+            "/api/inventory/excess-stock?search=E6+Linen+Tailored+Trouser",
             headers={"Authorization": f"Bearer {self.admin_token}"}
         )
         data = json.loads(res.data)
@@ -319,27 +351,35 @@ class TestExcessStockModule(unittest.TestCase):
 
     def test_10_inventory_stock_status_excess_filter(self):
         """GET /api/inventory?stock_status=excess returns matching excess items."""
-        res = self.client.get("/api/inventory?stock_status=excess")
+        res = self.client.get(
+            "/api/inventory?stock_status=excess",
+            headers={"Authorization": f"Bearer {self.admin_token}"}
+        )
         self.assertEqual(res.status_code, 200)
         items = json.loads(res.data)
-        self.assertEqual(len(items), 3)
+        fixture_items = [it for it in items if it["sku"].startswith("TEST-E6-")]
+        self.assertEqual(len(fixture_items), 3)
+        self.assertEqual({it["inventory_id"] for it in fixture_items}, {"TEST-E6-INV-001", "TEST-E6-INV-002", "TEST-E6-INV-004"})
         for it in items:
             self.assertTrue(it["is_excess"])
             self.assertEqual(it["stock_status"], "EXCESS_STOCK")
 
     def test_11_dashboard_summary_includes_excess_count(self):
         """Dashboard summary metrics must report excess_stock_count."""
-        res = self.client.get("/api/dashboard/summary")
+        res = self.client.get(
+            "/api/dashboard/summary",
+            headers={"Authorization": f"Bearer {self.admin_token}"}
+        )
         self.assertEqual(res.status_code, 200)
         data = json.loads(res.data)
         self.assertIn("excess_stock_count", data["metrics"])
-        self.assertEqual(data["metrics"]["excess_stock_count"], 3)
+        self.assertEqual(data["metrics"]["excess_stock_count"], self.baseline_excess_all + 3)
 
     def test_12_read_only_invariance(self):
         """Ensure no records were modified or added to database during calculations."""
         inv_count = self.db.inventory.count_documents({})
-        self.assertEqual(inv_count, 4)
-        for doc in self.db.inventory.find():
+        self.assertEqual(inv_count, self.baseline_inv_count + 4)
+        for doc in self.db.inventory.find({"sku": {"$in": self.test_skus}}):
             self.assertNotIn("is_excess", doc, "DB document must NOT store derived is_excess field!")
 
 

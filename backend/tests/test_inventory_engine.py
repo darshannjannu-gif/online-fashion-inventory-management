@@ -111,7 +111,10 @@ class InventoryEngineTestCase(unittest.TestCase):
 
     def test_01_view_inventory_by_sku_and_location(self):
         """Test viewing inventory item by SKU and facility with computed available stock."""
-        resp = self.client.get(f"/api/inventory?sku={self.test_sku}&location_id={self.test_loc}")
+        resp = self.client.get(
+            f"/api/inventory?sku={self.test_sku}&location_id={self.test_loc}",
+            headers=self.auth_headers
+        )
         self.assertEqual(resp.status_code, 200)
         data = json.loads(resp.data)
         self.assertIsInstance(data, list)
@@ -131,7 +134,10 @@ class InventoryEngineTestCase(unittest.TestCase):
 
     def test_02_search_and_filter_inventory(self):
         """Test searching inventory by query and filtering by facility."""
-        resp = self.client.get("/api/inventory?search=Jeans&location_id=ST01&limit=5")
+        resp = self.client.get(
+            "/api/inventory?search=Jeans&location_id=ST01&limit=5",
+            headers=self.auth_headers
+        )
         self.assertEqual(resp.status_code, 200)
         data = json.loads(resp.data)
         self.assertIsInstance(data, list)

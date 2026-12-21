@@ -362,6 +362,224 @@ class RBACAndFacilityScopingTestCase(unittest.TestCase):
         self.assertIsNotNone(db_txn)
         self.assertEqual(db_txn["performed_by"], "test_rbac_wh1")
 
+    def test_07_read_endpoints_require_auth_and_health_stays_public(self):
+        """
+        Phase 2 Step 1 regression test:
+        - All 12 core read GET endpoints must return HTTP 401 without a token.
+        - Authenticated requests (including Store Staff) can access list/summary routes.
+        - '/' and '/api/health' must remain public (HTTP 200).
+        """
+        protected_get_routes = [
+            "/api/dashboard/summary",
+            "/api/locations",
+            "/api/products",
+            "/api/inventory/matrix",
+            "/api/inventory",
+            "/api/stock-requests",
+            "/api/stock-requests/REQ-NONEXISTENT",
+            "/api/transfers",
+            "/api/transfers/TRF-NONEXISTENT",
+            "/api/reservations",
+            "/api/transactions",
+            "/api/low-stock",
+        ]
+
+        for route in protected_get_routes:
+            res_unauth = self.client.get(route)
+            self.assertEqual(
+                res_unauth.status_code, 401,
+                f"Expected 401 for unauthenticated GET {route}, got {res_unauth.status_code}"
+            )
+
+        # Authenticated user (Store Staff) must be allowed on collection/summary reads
+        auth_ok_routes = [r for r in protected_get_routes if "NONEXISTENT" not in r]
+        for route in auth_ok_routes:
+            res_auth = self.client.get(route, headers=self.headers["staff"])
+            self.assertEqual(
+                res_auth.status_code, 200,
+                f"Expected 200 for authenticated GET {route}, got {res_auth.status_code}"
+            )
+
+        # Single-item lookups with auth return 404 (not 401)
+        for route in ["/api/stock-requests/REQ-NONEXISTENT", "/api/transfers/TRF-NONEXISTENT"]:
+            res_auth = self.client.get(route, headers=self.headers["staff"])
+            self.assertEqual(res_auth.status_code, 404, f"Expected 404 on authenticated GET {route}")
+
+        # Public endpoints remain accessible without auth
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/api/health").status_code, 200)
+
+    def test_08_repair_consistency_enforces_db_facility_scope(self):
+        """
+        Phase 2 Step 2 regression test:
+        A WH02 Warehouse Manager must receive HTTP 403 when attempting to repair WH01 records
+        via reconcile_reserved_stock, sync_request_received, or release_stale_reservation—
+        even when optional location_id/warehouse_id fields are omitted or spoofed in the request body.
+        """
+        now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        req_id = "REQ-RBAC-REPAIR-01"
+        res_id = "RES-RBAC-REPAIR-01"
+        trf_id = "TRF-RBAC-REPAIR-01"
+
+        # Seed WH01 records for regression test
+        self.db.stock_requests.update_one(
+            {"request_id": req_id},
+            {"$set": {
+                "request_id": req_id,
+                "sku": self.test_sku,
+                "from_location_id": self.wh1,
+                "to_location_id": self.st1,
+                "requested_quantity": 2,
+                "status": "Dispatched",
+                "request_date": now_iso
+            }},
+            upsert=True
+        )
+        self.db.transfers.update_one(
+            {"transfer_id": trf_id},
+            {"$set": {
+                "transfer_id": trf_id,
+                "request_id": req_id,
+                "sku": self.test_sku,
+                "from_location_id": self.wh1,
+                "to_location_id": self.st1,
+                "quantity": 2,
+                "status": "Received",
+                "receive_date": now_iso
+            }},
+            upsert=True
+        )
+        self.db.reservations.update_one(
+            {"reservation_id": res_id},
+            {"$set": {
+                "reservation_id": res_id,
+                "request_id": req_id,
+                "sku": self.test_sku,
+                "warehouse_id": self.wh1,
+                "reserved_quantity": 2,
+                "status": "Active",
+                "reserved_date": now_iso
+            }},
+            upsert=True
+        )
+
+        # 1. Cross-facility reconcile_reserved_stock -> 403
+        r1 = self.client.post("/api/consistency/repair", json={
+            "action": "reconcile_reserved_stock",
+            "sku": self.test_sku,
+            "location_id": self.wh1,
+            "confirm": True,
+            "reason": "Cross-facility reconcile attempt"
+        }, headers=self.headers["wh2"])
+        self.assertEqual(r1.status_code, 403)
+        self.assertIn("Facility scope mismatch", r1.get_json()["message"])
+
+        # 2. Cross-facility sync_request_received with NO location_id supplied -> 403
+        r2 = self.client.post("/api/consistency/repair", json={
+            "action": "sync_request_received",
+            "request_id": req_id,
+            "confirm": True,
+            "reason": "Bypass attempt omitting location_id"
+        }, headers=self.headers["wh2"])
+        self.assertEqual(r2.status_code, 403)
+        self.assertIn("Facility scope mismatch", r2.get_json()["message"])
+
+        # 3. Cross-facility sync_request_received with SPOOFED warehouse_id=WH02 -> 403
+        r3 = self.client.post("/api/consistency/repair", json={
+            "action": "sync_request_received",
+            "request_id": req_id,
+            "warehouse_id": self.wh2,
+            "confirm": True,
+            "reason": "Bypass attempt spoofing warehouse_id"
+        }, headers=self.headers["wh2"])
+        self.assertEqual(r3.status_code, 403)
+
+        # 4. Cross-facility release_stale_reservation with NO warehouse_id supplied -> 403
+        r4 = self.client.post("/api/consistency/repair", json={
+            "action": "release_stale_reservation",
+            "reservation_id": res_id,
+            "confirm": True,
+            "reason": "Bypass attempt omitting warehouse_id"
+        }, headers=self.headers["wh2"])
+        self.assertEqual(r4.status_code, 403)
+        self.assertIn("Facility scope mismatch", r4.get_json()["message"])
+
+        # 5. Cross-facility release_stale_reservation with SPOOFED warehouse_id=WH02 -> 403
+        r5 = self.client.post("/api/consistency/repair", json={
+            "action": "release_stale_reservation",
+            "reservation_id": res_id,
+            "warehouse_id": self.wh2,
+            "confirm": True,
+            "reason": "Bypass attempt spoofing warehouse_id"
+        }, headers=self.headers["wh2"])
+        self.assertEqual(r5.status_code, 403)
+
+        # Confirm WH01 records were NOT altered
+        self.assertEqual(self.db.stock_requests.find_one({"request_id": req_id})["status"], "Dispatched")
+        self.assertEqual(self.db.reservations.find_one({"reservation_id": res_id})["status"], "Active")
+
+    def test_09_cors_restrictions_and_generic_error_responses(self):
+        """
+        Phase 2.1 Task 3 regression test:
+        - Allowed local dev origins receive Access-Control-Allow-Origin.
+        - Untrusted origins do NOT receive Access-Control-Allow-Origin.
+        - Invalid JWT token returns generic message without raw PyJWT details.
+        - Database DuplicateKeyError returns generic 409 message without raw MongoDB E11000/collection details.
+        """
+        # 1. CORS allowed origins vs untrusted origin
+        r_local = self.client.get("/api/health", headers={"Origin": "http://localhost:5173"})
+        self.assertEqual(r_local.headers.get("Access-Control-Allow-Origin"), "http://localhost:5173")
+
+        r_loopback = self.client.get("/api/health", headers={"Origin": "http://127.0.0.1:5173"})
+        self.assertEqual(r_loopback.headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:5173")
+
+        r_evil = self.client.get("/api/health", headers={"Origin": "https://evil.example"})
+        self.assertIsNone(r_evil.headers.get("Access-Control-Allow-Origin"))
+
+        # 2. Invalid JWT token does not leak parser internals
+        r_bad_jwt = self.client.get("/api/auth/me", headers={"Authorization": "Bearer not.a.valid.jwt"})
+        self.assertEqual(r_bad_jwt.status_code, 401)
+        bad_jwt_msg = r_bad_jwt.get_json().get("message", "")
+        self.assertEqual(bad_jwt_msg, "Invalid authentication token. Please log in again.")
+        self.assertNotIn("Not enough segments", bad_jwt_msg)
+
+        # 3. DuplicateKeyError on PO insert does not leak E11000 / collection internals
+        from unittest.mock import patch
+        import pymongo
+        orig_insert_one = pymongo.collection.Collection.insert_one
+
+        def fake_insert_one(coll_self, doc, *args, **kwargs):
+            if coll_self.name == "purchase_orders":
+                raise pymongo.errors.DuplicateKeyError(
+                    "E11000 duplicate key error collection: fashion_inventory_test.purchase_orders"
+                )
+            return orig_insert_one(coll_self, doc, *args, **kwargs)
+
+        sup_id = "SUP-RBAC-ERR-01"
+        self.db.suppliers.update_one(
+            {"supplier_id": sup_id},
+            {"$set": {
+                "supplier_id": sup_id,
+                "supplier_name": "RBAC Err Test Supplier",
+                "status": "Active"
+            }},
+            upsert=True
+        )
+        try:
+            with patch.object(pymongo.collection.Collection, "insert_one", fake_insert_one):
+                r_dup = self.client.post("/api/purchase-orders", json={
+                    "supplier_id": sup_id,
+                    "destination_location_id": self.wh1,
+                    "items": [{"sku": self.test_sku, "quantity": 2, "unit_price": 100.0}]
+                }, headers=self.headers["admin"])
+            self.assertEqual(r_dup.status_code, 409)
+            dup_msg = r_dup.get_json().get("message", "")
+            self.assertEqual(dup_msg, "A purchase order with this ID already exists.")
+            self.assertNotIn("E11000", dup_msg)
+            self.assertNotIn("fashion_inventory_test", dup_msg)
+        finally:
+            self.db.suppliers.delete_many({"supplier_id": sup_id})
+
 
 if __name__ == "__main__":
     unittest.main()
