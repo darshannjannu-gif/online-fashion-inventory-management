@@ -43,8 +43,13 @@ class POToGoodsReceiptIntegrationTestCase(unittest.TestCase):
         if cls.db is None or cls.db.name != "fashion_inventory_test":
             raise RuntimeError(f"FATAL SAFETY ABORT: Connected to '{cls.db.name if cls.db else None}'. Expected 'fashion_inventory_test'.")
 
-        # Clean slate in test db
-        cls.db.client.drop_database("fashion_inventory_test")
+        cls.test_sku = "URB-SHIRT-TEST-01"
+        cls.supplier_id = "SUP-POGR-01"
+        cls.test_usernames = ["po_gr_admin", "po_gr_wh_mgr"]
+        cls.test_po_ids = [f"PO-ELIG-{i}" for i in range(5)] + ["PO-POGR-PARTIAL-01"]
+
+        # Clean only this suite's fixture records (never drop shared test database)
+        cls.clean_test_records()
 
         ensure_auth_indexes(cls.db)
         ensure_supplier_indexes(cls.db)
@@ -55,19 +60,41 @@ class POToGoodsReceiptIntegrationTestCase(unittest.TestCase):
         cls.seed_fixtures()
 
     @classmethod
+    def clean_test_records(cls):
+        if cls.db is not None and cls.db.name == "fashion_inventory_test":
+            gr_ids = [
+                g["goods_receipt_id"]
+                for g in cls.db.goods_receipts.find({"purchase_order_id": {"$in": cls.test_po_ids}}, {"goods_receipt_id": 1})
+            ]
+            cls.db.goods_receipts.delete_many({"purchase_order_id": {"$in": cls.test_po_ids}})
+            cls.db.transactions.delete_many({
+                "$or": [{"sku": cls.test_sku}, {"reference_id": {"$in": gr_ids + cls.test_po_ids}}]
+            })
+            cls.db.purchase_orders.delete_many({"purchase_order_id": {"$in": cls.test_po_ids}})
+            cls.db.suppliers.delete_many({"supplier_id": cls.supplier_id})
+            cls.db.inventory.delete_many({"sku": cls.test_sku})
+            cls.db.low_stock.delete_many({"sku": cls.test_sku})
+            cls.db.products.delete_many({"sku": cls.test_sku})
+            cls.db.users.delete_many({"username": {"$in": cls.test_usernames}})
+
+    @classmethod
     def seed_fixtures(cls):
         now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        # 1. Warehouse Location
-        cls.db.locations.insert_one({
-            "location_id": "WH01",
-            "location_name": "Central Warehouse",
-            "name": "Central Warehouse",
-            "location_type": "Warehouse",
-            "type": "Warehouse",
-            "city": "Bengaluru",
-            "status": "active"
-        })
+        # 1. Warehouse Location (idempotent upsert)
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {
+                "location_id": "WH01",
+                "location_name": "Central Warehouse",
+                "name": "Central Warehouse",
+                "location_type": "Warehouse",
+                "type": "Warehouse",
+                "city": "Bengaluru",
+                "status": "active"
+            }},
+            upsert=True
+        )
 
         # 2. Product and Inventory Record
         cls.test_sku = "URB-SHIRT-TEST-01"
@@ -131,8 +158,7 @@ class POToGoodsReceiptIntegrationTestCase(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        if cls.db is not None and cls.db.name == "fashion_inventory_test":
-            cls.db.client.drop_database("fashion_inventory_test")
+        cls.clean_test_records()
 
     def test_01_only_approved_pos_are_eligible_for_receipt(self):
         """Verify that only Approved and Partially Received POs appear in eligible POs."""

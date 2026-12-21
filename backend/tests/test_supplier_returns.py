@@ -57,12 +57,20 @@ class SupplierReturnsTestCase(unittest.TestCase):
     test_po_prefix = "TEST-RET-PO-"
     test_gr_prefix = "TEST-RET-GR-"
     test_sup_prefix = "TEST-RET-SUP-"
-    test_sku_1 = "URB-001-BLA-S"
-    test_sku_2 = "URB-001-BLA-M"
+    test_sku_1 = "TEST-RET-SKU-1"
+    test_sku_2 = "TEST-RET-SKU-2"
+    sentinel_admin_id = "USR-RET-SENTINEL-01"
+    sentinel_admin_username = "ret_sentinel_admin"
+    sentinel_txn_ids = [
+        "TXN-RET-SENTINEL-001",
+        "TXN-RET-SENTINEL-002",
+        "TXN-RET-SENTINEL-003",
+        "TXN-RET-SENTINEL-004"
+    ]
 
     @classmethod
     def clean_test_fixtures(cls):
-        """Clean all test returns, GRs, POs, suppliers, and test users using exact prefixes."""
+        """Clean only test returns, GRs, POs, suppliers, products, inventory, sentinels, and users created by this suite."""
         if cls.db is not None:
             cls.db.supplier_returns.delete_many({
                 "$or": [
@@ -95,12 +103,16 @@ class SupplierReturnsTestCase(unittest.TestCase):
                 ]
             })
             cls.db.users.delete_many({
-                "username": {"$in": cls.test_usernames}
+                "$or": [
+                    {"username": {"$in": cls.test_usernames + [cls.sentinel_admin_username]}},
+                    {"user_id": cls.sentinel_admin_id}
+                ]
             })
             cls.db.transactions.delete_many({
                 "$or": [
                     {"reference_id": {"$regex": f"^{cls.test_ret_prefix}"}},
-                    {"performed_by": {"$in": cls.test_usernames}}
+                    {"performed_by": {"$in": cls.test_usernames}},
+                    {"transaction_id": {"$in": cls.sentinel_txn_ids}}
                 ]
             })
             cls.db.supplier_return_audits.delete_many({
@@ -109,6 +121,9 @@ class SupplierReturnsTestCase(unittest.TestCase):
                     {"username": {"$in": cls.test_usernames}}
                 ]
             })
+            cls.db.inventory.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
+            cls.db.low_stock.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
+            cls.db.products.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
 
     @classmethod
     def setUpClass(cls):
@@ -127,12 +142,58 @@ class SupplierReturnsTestCase(unittest.TestCase):
         ensure_return_indexes(cls.db)
         ensure_return_audit_indexes(cls.db)
 
+        cls.clean_test_fixtures()
+
+        # Ensure required warehouse/store locations exist with canonical location_type
+        now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "type": "Warehouse", "city": "Bengaluru"}},
+            upsert=True
+        )
+        cls.db.locations.update_one(
+            {"location_id": "ST01"},
+            {"$set": {"location_id": "ST01", "location_name": "Indiranagar Store", "location_type": "Store", "type": "Store", "city": "Bengaluru"}},
+            upsert=True
+        )
+
+        # Seed isolated test products & WH01 inventory records
+        cls.db.products.insert_many([
+            {"sku": cls.test_sku_1, "variant_id": "VAR-RET-001", "product_name": "RET Test Cotton T-Shirt S", "category": "Tops", "brand": "TestRET", "size": "S", "colour": "Black", "price_inr": 500.0},
+            {"sku": cls.test_sku_2, "variant_id": "VAR-RET-002", "product_name": "RET Test Cotton T-Shirt M", "category": "Tops", "brand": "TestRET", "size": "M", "colour": "Black", "price_inr": 500.0}
+        ])
+        cls.db.inventory.insert_many([
+            {"inventory_id": f"INV-{cls.test_sku_1}-WH01", "sku": cls.test_sku_1, "variant_id": "VAR-RET-001", "location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "city": "Bengaluru", "quantity_on_hand": 100, "reserved_quantity": 5, "reorder_level": 10, "last_updated": now_iso},
+            {"inventory_id": f"INV-{cls.test_sku_2}-WH01", "sku": cls.test_sku_2, "variant_id": "VAR-RET-002", "location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "city": "Bengaluru", "quantity_on_hand": 80, "reserved_quantity": 2, "reorder_level": 10, "last_updated": now_iso}
+        ])
+
+        # Seed isolated sentinel admin & historical transaction fixtures for test_50 invariance checks
+        cls.db.users.insert_one({
+            "user_id": cls.sentinel_admin_id,
+            "username": cls.sentinel_admin_username,
+            "role": "Admin",
+            "facility_id": "all",
+            "status": "Active",
+            "created_at": now_iso
+        })
+        cls.db.transactions.insert_many([
+            {
+                "transaction_id": tx_id,
+                "timestamp": now_iso,
+                "sku": "SENTINEL-HIST-SKU",
+                "location_id": "WH01",
+                "transaction_type": "Receipt",
+                "quantity_change": idx + 1,
+                "reference_id": f"HIST-REF-{idx + 1}",
+                "performed_by": cls.sentinel_admin_username
+            }
+            for idx, tx_id in enumerate(cls.sentinel_txn_ids)
+        ])
+
         # Record baseline invariants
         cls.initial_inv_1 = cls.db.inventory.find_one({"sku": cls.test_sku_1, "location_id": "WH01"})
         cls.initial_inv_2 = cls.db.inventory.find_one({"sku": cls.test_sku_2, "location_id": "WH01"})
         cls.initial_txn_count = cls.db.transactions.count_documents({})
-
-        cls.clean_test_fixtures()
 
         # Provision test users
         cls.admin_token = cls._create_user_and_token("test_ret_admin", "Admin", "all")
@@ -1625,15 +1686,19 @@ class SupplierReturnsTestCase(unittest.TestCase):
             self.assertEqual(inv2["quantity_on_hand"], self.initial_inv_2["quantity_on_hand"])
             self.assertEqual(inv2["reserved_quantity"], self.initial_inv_2["reserved_quantity"])
 
-        # Preserved admin
-        admin = self.db.users.find_one({"user_id": "USR0001"})
+        # Preserved isolated sentinel admin account (no dependency on production USR0001)
+        admin = self.db.users.find_one({"user_id": self.sentinel_admin_id})
         self.assertIsNotNone(admin)
-        self.assertEqual(admin["username"], "admin")
+        self.assertEqual(admin["username"], self.sentinel_admin_username)
+        self.assertEqual(admin["role"], "Admin")
+        self.assertEqual(admin["status"], "Active")
 
-        # Preserved historical transactions
-        for tx_id in ["TXN001202", "TXN001203", "TXN001204", "TXN001205"]:
+        # Preserved isolated sentinel historical transactions
+        for idx, tx_id in enumerate(self.sentinel_txn_ids):
             tx = self.db.transactions.find_one({"transaction_id": tx_id})
-            self.assertIsNotNone(tx, f"Historical transaction {tx_id} must remain intact")
+            self.assertIsNotNone(tx, f"Historical sentinel transaction {tx_id} must remain intact")
+            self.assertEqual(tx["quantity_change"], idx + 1)
+            self.assertEqual(tx["performed_by"], self.sentinel_admin_username)
 
 
 if __name__ == "__main__":

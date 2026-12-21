@@ -117,10 +117,20 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     return await res.json();
   } catch (err: any) {
     clearTimeout(timeoutId);
-    // If proxy failed, attempt direct backend connection
-    if (err.name === 'AbortError' || err.message.includes('Failed to fetch') || err.message.includes('404')) {
+    if (err.name === 'AbortError') {
+      throw new Error('Request to backend server timed out after 10 seconds.');
+    }
+    // Only fall back to direct backend on network-level proxy failure (never on HTTP responses like 401/404)
+    if (!err.status && typeof err.message === 'string' && err.message.includes('Failed to fetch')) {
+      const directController = new AbortController();
+      const directTimeoutId = setTimeout(() => directController.abort(), 10000);
       try {
-        const directRes = await fetch(`${DIRECT_BACKEND}${endpoint}`, reqOptions);
+        const directRes = await fetch(`${DIRECT_BACKEND}${endpoint}`, {
+          ...options,
+          signal: directController.signal,
+          headers: reqOptions.headers
+        });
+        clearTimeout(directTimeoutId);
         if (!directRes.ok) {
           let errBody: any = null;
           try {
@@ -134,6 +144,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         }
         return await directRes.json();
       } catch (innerErr: any) {
+        clearTimeout(directTimeoutId);
         if (innerErr.name === 'AbortError') {
           throw new Error('Request to backend server timed out after 10 seconds.');
         }

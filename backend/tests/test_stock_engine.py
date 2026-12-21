@@ -115,6 +115,19 @@ class StockEngineTestCase(unittest.TestCase):
         cls.staff_token = generate_access_token(cls.test_users[5])
         cls.staff_headers = {"Authorization": f"Bearer {cls.staff_token}"}
 
+        # Ensure required test locations exist without altering other records
+        for loc_id, loc_name, loc_type in [
+            ("WH01", "Central Warehouse", "Warehouse"),
+            ("WH02", "West Hub Warehouse", "Warehouse"),
+            ("ST01", "Indiranagar Store", "Store"),
+            ("ST02", "Koramangala Store", "Store")
+        ]:
+            cls.db.locations.update_one(
+                {"location_id": loc_id},
+                {"$setOnInsert": {"location_id": loc_id, "location_name": loc_name, "location_type": loc_type, "city": "Bengaluru"}},
+                upsert=True
+            )
+
         # Seed dedicated test product in catalog
         cls.db.products.update_one(
             {"sku": cls.test_sku},

@@ -211,7 +211,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     tokenStorage.clear();
     setCurrentUser(null);
     setActivePage('dashboard');
+    setIsAuthModalOpen(false);
     showToast('Signed out successfully.');
+  }, [showToast]);
+
+  const handleSessionExpired = useCallback((message?: string) => {
+    tokenStorage.clear();
+    setCurrentUser(null);
+    setActivePage('dashboard');
+    setIsAuthModalOpen(false);
+    showToast(message || 'Session expired. Please sign in again.');
   }, [showToast]);
 
   // Fetch all primary datasets from the Flask + MongoDB backend
@@ -373,12 +382,17 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       setIsLoading(false);
     } catch (err: any) {
+      if (err.status === 401) {
+        setIsLoading(false);
+        handleSessionExpired('Your session has expired. Please sign in again.');
+        return;
+      }
       console.error('Failed to load database data from Flask backend:', err);
       setError(err.message || 'Failed to connect to backend server');
       setIsLoading(false);
       setIsBackendConnected(false);
     }
-  }, []);
+  }, [handleSessionExpired]);
 
   // Initial load and whenever location filter changes (only when authenticated)
   useEffect(() => {
@@ -442,11 +456,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { success: true, message: res.message || 'Product registered' };
       } catch (err: any) {
         const msg = err.message || 'Failed to create product';
-        showToast(msg);
+        if (err.status === 401) {
+          handleSessionExpired('Session expired. Please sign in again to register products.');
+        } else {
+          showToast(msg);
+        }
         return { success: false, message: msg };
       }
     },
-    [loadBackendData, selectedLocationId, showToast]
+    [loadBackendData, selectedLocationId, showToast, handleSessionExpired]
   );
 
   // E1 / FR-04: Delete Zero-Stock Inventory Record safely
@@ -463,11 +481,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { success: true, message: res.message || 'Inventory record deleted' };
       } catch (err: any) {
         const msg = err.message || 'Failed to delete inventory record';
-        showToast(msg);
+        if (err.status === 401) {
+          handleSessionExpired('Session expired. Please sign in again to delete inventory records.');
+        } else {
+          showToast(msg);
+        }
         return { success: false, message: msg };
       }
     },
-    [loadBackendData, selectedLocationId, showToast]
+    [loadBackendData, selectedLocationId, showToast, handleSessionExpired]
   );
 
   // E1 - Controlled Stock Adjustment with real-time audit logging
@@ -523,15 +545,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Stock adjustment rejected by backend';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to adjust stock.');
+          handleSessionExpired('Session expired. Please sign in again to adjust stock.');
         } else {
           showToast(`Adjustment Failed: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [products, selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [products, selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Create Stock Request
@@ -564,15 +585,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Failed to submit stock request';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to create stock requests.');
+          handleSessionExpired('Session expired. Please sign in again to create stock requests.');
         } else {
           showToast(`Request Error: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Approve Stock Request
@@ -594,15 +614,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Approval rejected by server';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to approve requests.');
+          handleSessionExpired('Session expired. Please sign in again to approve requests.');
         } else {
           showToast(`Approval Failed: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Reject Stock Request
@@ -624,15 +643,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Rejection failed';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to reject requests.');
+          handleSessionExpired('Session expired. Please sign in again to reject requests.');
         } else {
           showToast(`Rejection Failed: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Dispatch Stock Request
@@ -655,15 +673,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Dispatch rejected by server';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to dispatch transfers.');
+          handleSessionExpired('Session expired. Please sign in again to dispatch transfers.');
         } else {
           showToast(`Dispatch Failed: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Receive Transfer
@@ -685,15 +702,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Receipt processing failed';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to receive transfers.');
+          handleSessionExpired('Session expired. Please sign in again to receive transfers.');
         } else {
           showToast(`Receipt Failed: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   // E2 - Create Transfer helper
@@ -721,15 +737,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const msg = err.message || 'Consistency audit failed';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required to access audit report.');
+          handleSessionExpired('Session expired. Please sign in again to access the audit report.');
         } else {
           showToast(`Audit failed: ${msg}`);
         }
         throw err;
       }
     },
-    [showToast, setIsAuthModalOpen]
+    [showToast, handleSessionExpired]
   );
 
   // E3 - Execute Consistency Repair helper
@@ -746,15 +761,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       } catch (err: any) {
         const errMsg = err.message || 'Repair failed';
         if (err.status === 401) {
-          setIsAuthModalOpen(true);
-          showToast('Authentication required. Please sign in to execute repairs.');
+          handleSessionExpired('Session expired. Please sign in again to execute repairs.');
         } else {
           showToast(`Repair Error: ${errMsg}`);
         }
         return { success: false, message: errMsg };
       }
     },
-    [selectedLocationId, loadBackendData, showToast, setIsAuthModalOpen]
+    [selectedLocationId, loadBackendData, showToast, handleSessionExpired]
   );
 
   return (

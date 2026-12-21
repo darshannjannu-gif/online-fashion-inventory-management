@@ -132,6 +132,13 @@ class SupplierInvoicesTestCase(unittest.TestCase):
         # Clean prior leftovers
         cls.clean_test_fixtures()
 
+        # Ensure required WH01 location exists with canonical location_type
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "type": "Warehouse", "city": "Bengaluru"}},
+            upsert=True
+        )
+
         # Provision test users
         cls.admin_token = cls._create_user_and_token("test_inv_admin", "Admin", "all")
         cls.wh_mgr_wh01_token = cls._create_user_and_token("test_inv_wh_mgr_wh01", "Warehouse Manager", "WH01")
@@ -262,8 +269,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-INV-2026-001",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [
                 {"sku": self.test_sku_1, "quantity": 50, "unit_price": 250.0}
@@ -315,8 +322,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-INV-2026-002",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-15",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=15)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_2, "quantity": 20}]
         }
@@ -352,8 +359,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-INV-2026-003",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-20",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=20)).isoformat(),
             "goods_receipt_ids": [gr_1, gr_2],
             "items": [{"sku": self.test_sku_1, "quantity": 30, "unit_price": 200.0}]
         }
@@ -378,8 +385,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.other_supplier_id, # Deliberately wrong supplier!
             "purchase_order_id": po_id,
             "supplier_invoice_number": "ARV-INV-FAIL-001",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -398,8 +405,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": "NON_EXISTENT_PO_9999",
             "supplier_invoice_number": "RAY-INV-FAIL-002",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": ["GR0001"],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -425,8 +432,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id_a, # Trying to claim GR from po_id_b against po_id_a
             "supplier_invoice_number": "RAY-INV-MISMATCH-006",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id_b],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -461,8 +468,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-INV-EXCEED-007",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 25}] # Trying to bill for 25 units!
         }
@@ -498,8 +505,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": dup_number,
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -541,8 +548,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-INV-MATH-009",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-25",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=25)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [
                 {"sku": self.test_sku_1, "quantity": 10, "unit_price": 150.0},
@@ -577,8 +584,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-NEG-TAX-010",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 5}],
             "tax_amount": -50.0
@@ -595,8 +602,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-NEG-DISC-010",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 5}],
             "discount_amount": -20.0
@@ -620,8 +627,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-BAD-DATE-011",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-10-15", # Earlier than invoice_date!
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=15)).isoformat(), # Earlier than invoice_date!
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 5}]
         }
@@ -648,8 +655,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-PARTIAL-012A",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-20",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=20)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 12}]
         }
@@ -665,8 +672,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-PARTIAL-012B",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-25",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=25)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -690,8 +697,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-SCOPE-013",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }
@@ -715,8 +722,8 @@ class SupplierInvoicesTestCase(unittest.TestCase):
             "supplier_id": self.supplier_id,
             "purchase_order_id": po_id,
             "supplier_invoice_number": "RAY-RBAC-014",
-            "invoice_date": "2026-10-31",
-            "due_date": "2026-11-30",
+            "invoice_date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+            "due_date": (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             "goods_receipt_ids": [gr_id],
             "items": [{"sku": self.test_sku_1, "quantity": 10}]
         }

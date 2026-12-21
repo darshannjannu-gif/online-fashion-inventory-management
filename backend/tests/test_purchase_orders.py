@@ -52,17 +52,16 @@ class PurchaseOrdersTestCase(unittest.TestCase):
 
     test_po_prefix = "TEST-PO-"
     test_sup_prefix = "TEST-PO-SUP-"
-    test_sku = "URB-001-BLA-S" # Valid existing catalog SKU
+    test_sku = "TEST-PO-SKU-1" # Dedicated isolated catalog SKU
 
     @classmethod
     def clean_test_fixtures(cls):
-        """Clean all test purchase orders, test suppliers, and test user accounts."""
+        """Clean only test purchase orders, suppliers, products, inventory, and user accounts created by this suite."""
         if cls.db is not None:
             # Delete test purchase orders
             cls.db.purchase_orders.delete_many({
                 "$or": [
                     {"purchase_order_id": {"$regex": f"^{cls.test_po_prefix}"}},
-                    {"purchase_order_id": {"$regex": r"^PO\d{4,}$"}},
                     {"created_by": {"$in": cls.test_usernames}},
                     {"created_by": "Test PO Runner"}
                 ]
@@ -75,6 +74,8 @@ class PurchaseOrdersTestCase(unittest.TestCase):
                     {"created_by": "Test PO Runner"}
                 ]
             })
+            cls.db.inventory.delete_many({"sku": cls.test_sku})
+            cls.db.products.delete_many({"sku": cls.test_sku})
             # Delete test users
             cls.db.users.delete_many({
                 "$or": [
@@ -99,6 +100,44 @@ class PurchaseOrdersTestCase(unittest.TestCase):
 
         # Pre-clean any leftover test fixtures
         cls.clean_test_fixtures()
+
+        # Ensure required locations exist with canonical location_type
+        now_seed = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "type": "Warehouse", "city": "Bengaluru"}},
+            upsert=True
+        )
+        cls.db.locations.update_one(
+            {"location_id": "ST01"},
+            {"$set": {"location_id": "ST01", "location_name": "Indiranagar Store", "location_type": "Store", "type": "Store", "city": "Bengaluru"}},
+            upsert=True
+        )
+
+        # Seed dedicated catalog product & WH01 inventory
+        cls.db.products.insert_one({
+            "sku": cls.test_sku,
+            "variant_id": "VAR-PO-001",
+            "product_name": "PO Test Classic Shirt",
+            "category": "Tops",
+            "brand": "TestPO",
+            "size": "S",
+            "colour": "Black",
+            "price_inr": 400.0
+        })
+        cls.db.inventory.insert_one({
+            "inventory_id": f"INV-{cls.test_sku}-WH01",
+            "sku": cls.test_sku,
+            "variant_id": "VAR-PO-001",
+            "location_id": "WH01",
+            "location_name": "Central Warehouse",
+            "location_type": "Warehouse",
+            "city": "Bengaluru",
+            "quantity_on_hand": 60,
+            "reserved_quantity": 0,
+            "reorder_level": 10,
+            "last_updated": now_seed
+        })
 
         # Create isolated test users
         cls.admin_user = create_user_account(
@@ -197,7 +236,6 @@ class PurchaseOrdersTestCase(unittest.TestCase):
             self.db.purchase_orders.delete_many({
                 "$or": [
                     {"purchase_order_id": {"$regex": f"^{self.test_po_prefix}"}},
-                    {"purchase_order_id": {"$regex": r"^PO\d{4,}$"}},
                     {"created_by": {"$in": self.test_usernames}}
                 ]
             })
@@ -208,7 +246,6 @@ class PurchaseOrdersTestCase(unittest.TestCase):
             self.db.purchase_orders.delete_many({
                 "$or": [
                     {"purchase_order_id": {"$regex": f"^{self.test_po_prefix}"}},
-                    {"purchase_order_id": {"$regex": r"^PO\d{4,}$"}},
                     {"created_by": {"$in": self.test_usernames}}
                 ]
             })

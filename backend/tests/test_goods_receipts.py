@@ -55,18 +55,17 @@ class GoodsReceiptsTestCase(unittest.TestCase):
     test_gr_prefix = "TEST-GR-"
     test_po_prefix = "TEST-GR-PO-"
     test_sup_prefix = "TEST-GR-SUP-"
-    test_sku_1 = "URB-001-BLA-S" # Classic Cotton T-Shirt, S, Black
-    test_sku_2 = "URB-001-BLA-M" # Classic Cotton T-Shirt, M, Black
+    test_sku_1 = "TEST-GR-SKU-1" # Dedicated isolated Cotton T-Shirt, S, Black
+    test_sku_2 = "TEST-GR-SKU-2" # Dedicated isolated Cotton T-Shirt, M, Black
 
     @classmethod
     def clean_test_fixtures(cls):
-        """Clean all test goods receipts, POs, suppliers, transactions, and users."""
+        """Clean only test goods receipts, POs, suppliers, products, inventory, transactions, and users created by this suite."""
         if cls.db is not None:
             # Delete test goods receipts
             cls.db.goods_receipts.delete_many({
                 "$or": [
                     {"goods_receipt_id": {"$regex": f"^{cls.test_gr_prefix}"}},
-                    {"goods_receipt_id": {"$regex": r"^GR\d{4,}$"}},
                     {"purchase_order_id": {"$regex": f"^{cls.test_po_prefix}"}},
                     {"received_by_name": {"$in": cls.test_usernames}}
                 ]
@@ -88,10 +87,14 @@ class GoodsReceiptsTestCase(unittest.TestCase):
             # Delete audit transactions created by test runs
             cls.db.transactions.delete_many({
                 "$or": [
+                    {"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}},
                     {"performed_by": {"$in": cls.test_usernames}},
                     {"reason": "Purchase Order Goods Receipt", "performed_by": {"$in": cls.test_usernames}}
                 ]
             })
+            cls.db.inventory.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
+            cls.db.low_stock.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
+            cls.db.products.delete_many({"sku": {"$in": [cls.test_sku_1, cls.test_sku_2]}})
             # Delete test users
             cls.db.users.delete_many({
                 "username": {"$in": cls.test_usernames}
@@ -112,12 +115,35 @@ class GoodsReceiptsTestCase(unittest.TestCase):
         ensure_po_indexes(cls.db)
         ensure_gr_indexes(cls.db)
 
-        # Baseline inventory check
-        cls.initial_inv_1 = cls.db.inventory.find_one({"sku": cls.test_sku_1, "location_id": "WH01"})
-        cls.initial_inv_2 = cls.db.inventory.find_one({"sku": cls.test_sku_2, "location_id": "WH01"})
-
         # Initial cleanup
         cls.clean_test_fixtures()
+
+        # Ensure required warehouse/store locations exist with canonical location_type
+        now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {"location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "type": "Warehouse", "city": "Bengaluru"}},
+            upsert=True
+        )
+        cls.db.locations.update_one(
+            {"location_id": "ST01"},
+            {"$set": {"location_id": "ST01", "location_name": "Indiranagar Store", "location_type": "Store", "type": "Store", "city": "Bengaluru"}},
+            upsert=True
+        )
+
+        # Seed dedicated test products & WH01 inventory
+        cls.db.products.insert_many([
+            {"sku": cls.test_sku_1, "variant_id": "VAR-GR-001", "product_name": "GR Test Cotton T-Shirt S", "category": "Tops", "brand": "TestGR", "size": "S", "colour": "Black", "price_inr": 500.0},
+            {"sku": cls.test_sku_2, "variant_id": "VAR-GR-002", "product_name": "GR Test Cotton T-Shirt M", "category": "Tops", "brand": "TestGR", "size": "M", "colour": "Black", "price_inr": 500.0}
+        ])
+        cls.db.inventory.insert_many([
+            {"inventory_id": f"INV-{cls.test_sku_1}-WH01", "sku": cls.test_sku_1, "variant_id": "VAR-GR-001", "location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "city": "Bengaluru", "quantity_on_hand": 100, "reserved_quantity": 10, "reorder_level": 15, "last_updated": now_iso},
+            {"inventory_id": f"INV-{cls.test_sku_2}-WH01", "sku": cls.test_sku_2, "variant_id": "VAR-GR-002", "location_id": "WH01", "location_name": "Central Warehouse", "location_type": "Warehouse", "city": "Bengaluru", "quantity_on_hand": 80, "reserved_quantity": 5, "reorder_level": 15, "last_updated": now_iso}
+        ])
+
+        # Baseline inventory snapshot
+        cls.initial_inv_1 = cls.db.inventory.find_one({"sku": cls.test_sku_1, "location_id": "WH01"})
+        cls.initial_inv_2 = cls.db.inventory.find_one({"sku": cls.test_sku_2, "location_id": "WH01"})
 
         # Provision test users
         cls.admin_token = cls._create_user_and_token("test_gr_admin", "Admin", "all")

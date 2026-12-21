@@ -147,9 +147,10 @@ def require_auth(allowed_roles: Optional[List[str]] = None, require_facility_mat
                     "message": "Authentication token has expired. Please log in again."
                 }), 401
             except jwt.InvalidTokenError as err:
+                logger.warning("Rejected invalid JWT token (%s)", type(err).__name__)
                 return jsonify({
                     "error": "Unauthorized",
-                    "message": f"Invalid authentication token: {str(err)}"
+                    "message": "Invalid authentication token. Please log in again."
                 }), 401
 
             # Fetch active user from database to ensure account is valid and active

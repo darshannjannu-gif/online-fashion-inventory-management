@@ -60,9 +60,15 @@ class Stage3SupplierReturnsE2ETestCase(unittest.TestCase):
 
         print(f"\n[SAFETY GUARD CONFIRMED] Connected strictly to isolated test database: '{cls.db.name}'")
 
-        # Clean slate in isolated test database
-        cls.db.client.drop_database("fashion_inventory_test")
-        print("[ISOLATED TEST DB] Initialized clean slate for 'fashion_inventory_test'.")
+        cls.sku_1 = "URB-001-BLA-S"
+        cls.sku_2 = "URB-001-BLA-M"
+        cls.supplier_id = "SUP-TEST-E2E-01"
+        cls.po_id = "PO-TEST-E2E-01"
+        cls.gr_id = "GR-TEST-E2E-01"
+        cls.test_usernames = ["e2e_admin", "e2e_wh_mgr_wh01", "e2e_store_mgr", "e2e_staff"]
+
+        # Clean only this suite's fixture records (never drop shared test database)
+        cls.clean_test_records()
 
         # Create indexes
         ensure_auth_indexes(cls.db)
@@ -76,17 +82,51 @@ class Stage3SupplierReturnsE2ETestCase(unittest.TestCase):
         cls.seed_test_fixtures()
 
     @classmethod
+    def clean_test_records(cls):
+        if cls.db is not None and cls.db.name == "fashion_inventory_test":
+            ret_ids = [
+                r["return_id"]
+                for r in cls.db.supplier_returns.find({"supplier_id": cls.supplier_id}, {"return_id": 1})
+            ]
+            cls.db.supplier_return_audits.delete_many({
+                "$or": [{"supplier_id": cls.supplier_id}, {"return_id": {"$in": ret_ids}}]
+            })
+            cls.db.supplier_credits.delete_many({
+                "$or": [{"supplier_id": cls.supplier_id}, {"return_id": {"$in": ret_ids}}]
+            })
+            cls.db.supplier_returns.delete_many({"supplier_id": cls.supplier_id})
+            cls.db.goods_receipts.delete_many({"goods_receipt_id": cls.gr_id})
+            cls.db.purchase_orders.delete_many({"purchase_order_id": cls.po_id})
+            cls.db.suppliers.delete_many({"supplier_id": cls.supplier_id})
+            cls.db.transactions.delete_many({
+                "$or": [
+                    {"sku": {"$in": [cls.sku_1, cls.sku_2]}},
+                    {"reference_id": {"$in": ret_ids + [cls.po_id, cls.gr_id]}}
+                ]
+            })
+            cls.db.inventory.delete_many({"sku": {"$in": [cls.sku_1, cls.sku_2]}})
+            cls.db.low_stock.delete_many({"sku": {"$in": [cls.sku_1, cls.sku_2]}})
+            cls.db.products.delete_many({"sku": {"$in": [cls.sku_1, cls.sku_2]}})
+            cls.db.users.delete_many({"username": {"$in": cls.test_usernames}})
+
+    @classmethod
     def seed_test_fixtures(cls):
         """Seed minimal locations, products, inventory, users, supplier, PO, and GR."""
-        # 1. Location WH01
-        cls.db.locations.insert_one({
-            "location_id": "WH01",
-            "name": "Central Warehouse",
-            "code": "WH01",
-            "type": "Warehouse",
-            "city": "Bengaluru",
-            "status": "active"
-        })
+        # 1. Location WH01 (idempotent upsert)
+        cls.db.locations.update_one(
+            {"location_id": "WH01"},
+            {"$set": {
+                "location_id": "WH01",
+                "location_name": "Central Warehouse",
+                "name": "Central Warehouse",
+                "code": "WH01",
+                "location_type": "Warehouse",
+                "type": "Warehouse",
+                "city": "Bengaluru",
+                "status": "active"
+            }},
+            upsert=True
+        )
 
         # 2. Products
         cls.sku_1 = "URB-001-BLA-S"
@@ -265,13 +305,8 @@ class Stage3SupplierReturnsE2ETestCase(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        """Clean up and drop the test database only after verifying exact database name."""
-        if cls.db is not None:
-            if cls.db.name == "fashion_inventory_test":
-                cls.db.client.drop_database("fashion_inventory_test")
-                print(f"[TEARDOWN] Dropped test database '{cls.db.name}' cleanly.")
-            else:
-                print(f"[TEARDOWN ERROR] Refused to drop database '{cls.db.name}' - not fashion_inventory_test!")
+        """Clean up only this suite's fixture records (never drops shared test DB)."""
+        cls.clean_test_records()
 
     def setUp(self):
         """Reset baseline inventory counts before every test method."""

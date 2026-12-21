@@ -3,6 +3,7 @@ import re
 import time
 import math
 import secrets
+import logging
 import datetime
 from urllib.parse import unquote
 from collections import defaultdict
@@ -52,9 +53,17 @@ else:
 
 # Initialize Flask application
 app = Flask(__name__)
+logger = logging.getLogger("fashion_inventory_app")
 
-# Enable Cross-Origin Resource Sharing for the React frontend
-CORS(app, resources={r"/api/*": {"origins": "*"}})
+# Restrict Cross-Origin Resource Sharing to explicitly allowed origins from environment
+_raw_cors_origins = os.getenv(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173"
+)
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in _raw_cors_origins.split(",") if origin.strip()
+]
+CORS(app, resources={r"/api/*": {"origins": CORS_ALLOWED_ORIGINS}})
 
 # Track server startup timestamp
 SERVER_START_TIME = datetime.datetime.now(datetime.timezone.utc)
@@ -149,7 +158,8 @@ def auth_login():
         return jsonify({"error": "Bad Request", "message": "Expected JSON payload with 'username' and 'password'."}), 400
 
     username = str(data.get("username", "")).strip().lower()
-    password = str(data.get("password", "")).strip()
+    raw_password = data.get("password", "")
+    password = raw_password if isinstance(raw_password, str) else ""
 
     if not username or not password:
         return jsonify({"error": "Validation Error", "message": "'username' and 'password' are required."}), 400
@@ -164,9 +174,10 @@ def auth_login():
     if user.get("status") != "Active":
         return jsonify({"error": "Forbidden", "message": "User account is suspended or inactive."}), 403
 
-    # Update last login timestamp
+    # Update last login timestamp and reflect it in the response object
     now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login": now_iso}})
+    user["last_login"] = now_iso
 
     token = generate_access_token(user)
     return jsonify({
@@ -1077,8 +1088,9 @@ def create_purchase_order():
 
     try:
         db.purchase_orders.insert_one(po_doc)
-    except pymongo.errors.DuplicateKeyError as dup_err:
-        return jsonify({"error": "Conflict", "message": f"Duplicate purchase order ID: {str(dup_err)}"}), 409
+    except pymongo.errors.DuplicateKeyError:
+        logger.warning("Duplicate purchase order ID attempted: %s", po_doc.get("purchase_order_id"))
+        return jsonify({"error": "Conflict", "message": "A purchase order with this ID already exists."}), 409
 
     po_doc.pop("_id", None)
     return jsonify({
@@ -2855,7 +2867,8 @@ def record_supplier_payment():
                     session.end_session()
                 except Exception:
                     pass
-            return jsonify({"error": "Transaction Error", "message": f"Failed to record payment: {str(e_err)}"}), 500
+            logger.exception("Failed to record supplier payment for invoice %s", invoice_id)
+            return jsonify({"error": "Transaction Error", "message": "Failed to record payment due to a database error."}), 500
 
     # Non-transactional fallback with compensating rollback
     pay_id = generate_next_payment_id(db)
@@ -4934,7 +4947,8 @@ def dispatch_supplier_return(return_id):
                     session.end_session()
                 except Exception:
                     pass
-            return jsonify({"error": "Dispatch Error", "message": f"Failed to dispatch return: {str(general_err)}"}), 500
+            logger.exception("Failed to dispatch supplier return %s", return_id)
+            return jsonify({"error": "Dispatch Error", "message": "Failed to dispatch return due to a database error."}), 500
 
     # Non-transactional execution with compensating rollback
     applied_stock_deductions = []
@@ -5164,6 +5178,7 @@ def dispatch_supplier_return(return_id):
 
 
 @app.route("/api/dashboard/summary", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_dashboard_summary():
     """
     Get aggregated dashboard statistics from the live database.
@@ -5333,6 +5348,7 @@ def get_dashboard_summary():
 
 
 @app.route("/api/locations", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_locations():
     """Get all facility locations with on-hand stock and active SKU metrics."""
     db = get_database()
@@ -5374,6 +5390,7 @@ def get_locations():
 
 
 @app.route("/api/products", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_products():
     """
     Get products from catalog with optional category, search, and location filters.
@@ -5600,6 +5617,7 @@ def create_product():
 
 
 @app.route("/api/inventory/matrix", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_inventory_matrix():
     """
     Get multi-facility inventory matrix: rows are SKUs with columns for each facility location.
@@ -5846,6 +5864,7 @@ def get_excess_stock():
 
 
 @app.route("/api/inventory", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_inventory():
     """
     E1 - View inventory by SKU, product, and location.
@@ -6223,9 +6242,10 @@ def adjust_inventory():
                 {"sku": sku, "location_id": location_id},
                 {"$inc": {"quantity_on_hand": -quantity_delta}}
             )
+            logger.exception("Failed to record audit transaction for adjustment on %s at %s", sku, location_id)
             return jsonify({
                 "error": "Audit Log Failure",
-                "message": f"Failed to record audit transaction; stock modification rolled back: {str(tx_err)}"
+                "message": "Failed to record audit transaction; stock modification was rolled back."
             }), 500
 
         # Sync low stock
@@ -6382,6 +6402,7 @@ def delete_inventory_record(sku, location_id):
 
 
 @app.route("/api/stock-requests", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_stock_requests():
     """Get stock replenishment requests with optional status and location filters."""
     db = get_database()
@@ -6406,6 +6427,7 @@ def get_stock_requests():
 
 
 @app.route("/api/stock-requests/<request_id>", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_single_stock_request(request_id):
     """Get single stock replenishment request by ID."""
     db = get_database()
@@ -6769,7 +6791,8 @@ def approve_stock_request(request_id=None):
                 {"request_id": req_id},
                 {"$set": {"status": "Pending"}, "$unset": {"approved_by": "", "approval_date": ""}}
             )
-            return jsonify({"error": "Database Error", "message": f"Failed to record reservation: {str(res_err)}"}), 500
+            logger.exception("Failed to record reservation for stock request %s", req_id)
+            return jsonify({"error": "Database Error", "message": "Failed to record reservation; changes were rolled back."}), 500
 
         txn_id = generate_next_transaction_id(db)
         audit_doc = {
@@ -6797,7 +6820,8 @@ def approve_stock_request(request_id=None):
                 {"request_id": req_id},
                 {"$set": {"status": "Pending"}, "$unset": {"approved_by": "", "approval_date": "", "reservation_id": ""}}
             )
-            return jsonify({"error": "Database Error", "message": f"Failed to log audit transaction: {str(tx_err)}"}), 500
+            logger.exception("Failed to log audit transaction for approved stock request %s", req_id)
+            return jsonify({"error": "Database Error", "message": "Failed to log audit transaction; changes were rolled back."}), 500
 
         sync_low_stock(db, sku, from_loc)
         updated_req = db.stock_requests.find_one({"request_id": req_id}, {"_id": 0})
@@ -7149,7 +7173,8 @@ def dispatch_stock_request(request_id=None):
                 {"request_id": req_id},
                 {"$set": {"status": current_status}, "$unset": {"dispatched_by": "", "dispatch_date": "", "transfer_id": ""}}
             )
-            return jsonify({"error": "Database Error", "message": f"Failed to record transfer: {str(trf_err)}"}), 500
+            logger.exception("Failed to record transfer for stock request %s", req_id)
+            return jsonify({"error": "Database Error", "message": "Failed to record transfer; changes were rolled back."}), 500
 
         txn_id = generate_next_transaction_id(db)
         audit_doc = {
@@ -7177,7 +7202,8 @@ def dispatch_stock_request(request_id=None):
                 {"request_id": req_id},
                 {"$set": {"status": current_status}, "$unset": {"dispatched_by": "", "dispatch_date": "", "transfer_id": ""}}
             )
-            return jsonify({"error": "Database Error", "message": f"Failed to log audit transaction: {str(tx_err)}"}), 500
+            logger.exception("Failed to log audit transaction for dispatched stock request %s", req_id)
+            return jsonify({"error": "Database Error", "message": "Failed to log audit transaction; changes were rolled back."}), 500
 
         sync_low_stock(db, sku, from_loc)
         updated_req = db.stock_requests.find_one({"request_id": req_id}, {"_id": 0})
@@ -7191,6 +7217,7 @@ def dispatch_stock_request(request_id=None):
 
 
 @app.route("/api/transfers", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_transfers():
     """Get inter-facility stock transfers with optional status, request, and location filters."""
     db = get_database()
@@ -7218,6 +7245,7 @@ def get_transfers():
 
 
 @app.route("/api/transfers/<transfer_id>", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_single_transfer(transfer_id):
     """Get single transfer manifest by ID."""
     db = get_database()
@@ -7501,7 +7529,8 @@ def receive_transfer(transfer_id=None, request_id=None):
                     {"request_id": linked_req_id},
                     {"$set": {"status": "Active"}, "$unset": {"closed_date": ""}}
                 )
-            return jsonify({"error": "Database Error", "message": f"Failed to log audit transaction: {str(tx_err)}"}), 500
+            logger.exception("Failed to log audit transaction for received transfer %s", trf_doc.get("transfer_id"))
+            return jsonify({"error": "Database Error", "message": "Failed to log audit transaction; changes were rolled back."}), 500
 
         sync_low_stock(db, sku, to_loc)
         updated_trf = db.transfers.find_one({"transfer_id": trf_doc["transfer_id"]}, {"_id": 0})
@@ -7516,6 +7545,7 @@ def receive_transfer(transfer_id=None, request_id=None):
 
 
 @app.route("/api/reservations", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_reservations():
     """Get stock reservations with optional status, SKU, and location filters."""
     db = get_database()
@@ -7543,6 +7573,7 @@ def get_reservations():
 
 
 @app.route("/api/transactions", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_transactions():
     """Get immutable stock transactions audit ledger with optional type and location filters."""
     db = get_database()
@@ -7573,6 +7604,7 @@ def get_transactions():
 
 
 @app.route("/api/low-stock", methods=["GET"])
+@require_auth(allowed_roles=["Admin", "Warehouse Manager", "Store Manager", "Store Staff"])
 def get_low_stock():
     """Get low-stock safety threshold radar items."""
     db = get_database()
@@ -8045,14 +8077,7 @@ def repair_consistency():
     caller = g.current_user
     caller_role = caller.get("role")
     caller_facility = caller.get("facility_id", "all")
-
-    if caller_role != "Admin" and caller_facility != "all":
-        target_loc = str(data.get("location_id") or data.get("warehouse_id") or "").strip()
-        if target_loc and target_loc != caller_facility:
-            return jsonify({
-                "error": "Forbidden",
-                "message": f"Facility scope mismatch: Manager at '{caller_facility}' cannot repair consistency for facility '{target_loc}'."
-            }), 403
+    is_scoped_manager = caller_role != "Admin" and caller_facility != "all"
 
     performed_by = caller.get("username", "Admin")
 
@@ -8090,12 +8115,24 @@ def repair_consistency():
                 "message": "'sku' and 'location_id' are required to reconcile reserved stock."
             }), 400
 
+        if is_scoped_manager and loc_id != caller_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Manager at '{caller_facility}' cannot repair consistency for facility '{loc_id}'."
+            }), 403
+
         inv = db.inventory.find_one({"sku": sku, "location_id": loc_id})
         if not inv:
             return jsonify({
                 "error": "Not Found",
                 "message": f"Inventory record for SKU '{sku}' at location '{loc_id}' was not found."
             }), 404
+
+        if is_scoped_manager and inv.get("location_id") != caller_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Manager at '{caller_facility}' cannot repair consistency for facility '{inv.get('location_id')}'."
+            }), 403
 
         active_res = list(db.reservations.find({"sku": sku, "warehouse_id": loc_id, "status": "Active"}))
         active_sum = sum(int(r.get("reserved_quantity", 0)) for r in active_res)
@@ -8149,7 +8186,8 @@ def repair_consistency():
                     {"sku": sku, "location_id": loc_id},
                     {"$set": {"reserved_quantity": old_reserved, "last_updated": now_iso}}
                 )
-                return jsonify({"error": "Database Error", "message": f"Failed to record audit transaction: {str(tx_err)}"}), 500
+                logger.exception("Failed to record audit transaction during reconcile repair for %s at %s", sku, loc_id)
+                return jsonify({"error": "Database Error", "message": "Failed to record audit transaction; changes were rolled back."}), 500
             sync_low_stock(db, sku, loc_id)
 
         updated_inv = db.inventory.find_one({"sku": sku, "location_id": loc_id}, {"_id": 0})
@@ -8169,6 +8207,14 @@ def repair_consistency():
         req_doc = db.stock_requests.find_one({"request_id": req_id})
         if not req_doc:
             return jsonify({"error": "Not Found", "message": f"Stock request '{req_id}' was not found."}), 404
+
+        # Derive authorized facility strictly from the stored request document (never optional client fields)
+        source_loc = req_doc.get("from_location_id")
+        if is_scoped_manager and source_loc != caller_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Manager at '{caller_facility}' cannot sync request '{req_id}' belonging to facility '{source_loc}'."
+            }), 403
 
         trf_doc = db.transfers.find_one({"request_id": req_id, "status": "Received"})
         if not trf_doc:
@@ -8231,6 +8277,14 @@ def repair_consistency():
         res_doc = db.reservations.find_one(query)
         if not res_doc:
             return jsonify({"error": "Not Found", "message": "No active reservation matching criteria found."}), 404
+
+        # Derive authorized facility strictly from the stored reservation document (never optional client fields)
+        res_wh_id = res_doc.get("warehouse_id")
+        if is_scoped_manager and res_wh_id != caller_facility:
+            return jsonify({
+                "error": "Forbidden",
+                "message": f"Facility scope mismatch: Manager at '{caller_facility}' cannot release reservation '{res_doc.get('reservation_id')}' belonging to facility '{res_wh_id}'."
+            }), 403
 
         linked_req_id = res_doc.get("request_id")
         req_doc = db.stock_requests.find_one({"request_id": linked_req_id}) if linked_req_id else None
@@ -8305,7 +8359,8 @@ def repair_consistency():
                     {"reservation_id": res_doc["reservation_id"]},
                     {"$set": {"status": "Active"}, "$unset": {"closed_date": ""}}
                 )
-                return jsonify({"error": "Database Error", "message": f"Failed to record audit transaction: {str(tx_err)}"}), 500
+                logger.exception("Failed to record audit transaction during reservation release repair for %s at %s", res_doc.get("reservation_id"), wh_id)
+                return jsonify({"error": "Database Error", "message": "Failed to record audit transaction; changes were rolled back."}), 500
             sync_low_stock(db, sku, wh_id)
 
         return jsonify({
@@ -8349,7 +8404,7 @@ def internal_error(error):
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))
-    debug = os.getenv("FLASK_DEBUG", "True").lower() in ("true", "1", "yes")
+    debug = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
     host = os.getenv("HOST", "127.0.0.1")
 
     print(f"\n==================================================")
